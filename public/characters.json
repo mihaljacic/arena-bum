@@ -1,0 +1,22 @@
+[
+  { "name": "Kvak",      "title": "Žabac",          "body": "round",    "color": "#5ccf4a", "belly": "#c9f2a6", "eyes": "top",    "mouth": "wide" },
+  { "name": "Šapko",     "title": "Mačak",          "body": "egg",      "color": "#ff9f43", "belly": "#ffe0bd", "ears": "cat",    "tail": "long", "nose": "pink" },
+  { "name": "Skok",      "title": "Zeko",           "body": "egg",      "color": "#f2f2f7", "belly": "#ffd1e3", "ears": "bunny",  "tail": "puff", "nose": "pink" },
+  { "name": "Bip",       "title": "Robot",          "body": "cube",     "color": "#9aa7b8", "belly": "#5d6b7d", "ears": "antenna", "eyes": "visor" },
+  { "name": "Brundo",    "title": "Medo",           "body": "round",    "color": "#9b6a43", "belly": "#d8b48c", "ears": "round",  "nose": "snout" },
+  { "name": "Pingo",     "title": "Pingvin",        "body": "egg",      "color": "#2b2f45", "belly": "#ffffff", "nose": "beak",   "feet": "orange" },
+  { "name": "Riđa",      "title": "Lisica",         "body": "egg",      "color": "#ff6b2c", "belly": "#ffffff", "ears": "fox",    "tail": "fox", "nose": "snout" },
+  { "name": "Mira",      "title": "Kraljica",       "body": "tall",     "color": "#a66bff", "belly": "#e7d6ff", "hat": "crown",   "cape": "#d6304e" },
+  { "name": "Zvjezdan",  "title": "Čarobnjak",      "body": "tall",     "color": "#3b6cff", "belly": "#e8eeff", "hat": "wizard",  "beard": true },
+  { "name": "Cilindro",  "title": "Gospodin",       "body": "round",    "color": "#e8c39e", "belly": "#33354a", "hat": "top",     "mustache": true },
+  { "name": "Rogo",      "title": "Vražić",         "body": "round",    "color": "#e63946", "belly": "#ff9aa2", "ears": "horns",  "tail": "devil" },
+  { "name": "Bu",        "title": "Duh",            "body": "ghost",    "color": "#eef3ff", "eyes": "big",      "mouth": "o" },
+  { "name": "Zorg",      "title": "Svemirac",       "body": "egg",      "color": "#7cf0a8", "belly": "#c8ffe0", "ears": "alien",  "hat": "bubble", "eyes": "one" },
+  { "name": "Kuka",      "title": "Pirat",          "body": "round",    "color": "#f1c27d", "belly": "#2b4c7e", "hat": "bandana", "eyes": "patch", "beard": true },
+  { "name": "Bambusko",  "title": "Panda",          "body": "round",    "color": "#ffffff", "belly": "#ffffff", "ears": "round-dark", "eyes": "panda" },
+  { "name": "Piju",      "title": "Pile",           "body": "round",    "color": "#ffe14d", "belly": "#fff3a8", "nose": "beak",   "hat": "tuft", "feet": "orange" },
+  { "name": "Klobuk",    "title": "Gljiva",         "body": "mushroom", "color": "#fff1dc", "belly": "#e63946" },
+  { "name": "Bodljo",    "title": "Kaktus",         "body": "cactus",   "color": "#3fae5a", "belly": "#ff7eb6" },
+  { "name": "Grudo",     "title": "Snjegović",      "body": "snow",     "color": "#ffffff", "belly": "#d6304e", "nose": "carrot", "hat": "top" },
+  { "name": "Plamko",    "title": "Zmaj",           "body": "egg",      "color": "#8e44ad", "belly": "#f6c945", "ears": "horns",  "wings": true, "tail": "dragon" }
+]

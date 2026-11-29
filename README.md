@@ -1,6 +1,6 @@
 # Arena Bum
 
-Online party igra za do 4 igrača u stvarnom vremenu. Svaki igrač brani svoju stranu arene od loptica. Kad ostaneš bez života, tvoja strana postaje zid, a zadnji igrač koji ostane pobjeđuje.
+Online 3D party igra za do 4 igrača u stvarnom vremenu. Svaki igrač bira jednog od 20 likova i brani svoju stranu arene od loptica. Kad ostaneš bez života, tvoja strana postaje zid, a zadnji igrač koji ostane pobjeđuje.
 
 ## Pokretanje na svom računalu
 
@@ -40,5 +40,7 @@ Aplikacija treba poslužitelj koji podržava WebSocket i stalno radi, npr. Rende
 - `server.js`: HTTP poslužitelj, Socket.IO, sobe i admin API
 - `game.js`: logika igre (fizika, botovi, životi), izvodi se na poslužitelju
 - `db.js`: spremanje igrača i rezultata u JSON datoteku
-- `public/index.html`, `client.js`, `style.css`: igra
+- `public/index.html`, `client.js`, `style.css`: igra (3D prikaz pomoću Three.js)
+- `public/characters.json`: popis 20 likova (ime, boje, dijelovi)
+- `public/chars3d.js`: gradnja i animacija 3D likova
 - `public/admin.html`: admin panel

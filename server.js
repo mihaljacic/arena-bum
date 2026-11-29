@@ -5,6 +5,7 @@ const path = require('path');
 const { Server } = require('socket.io');
 const db = require('./db');
 const { Game } = require('./game');
+const CHARS = require('./public/characters.json');
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
@@ -14,6 +15,7 @@ db.load();
 const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
+app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three', 'build'), { maxAge: '7d' }));
 const server = http.createServer(app);
 const io = new Server(server);
 
@@ -34,6 +36,15 @@ function cleanNick(n) {
   return n.length >= 2 ? n : null;
 }
 
+function validChar(c) { return Number.isInteger(c) && c >= 0 && c < CHARS.length; }
+// vrati slobodan lik u sobi (preferirani ako je slobodan, inače nasumični)
+function pickChar(room, pref, exceptSide = -1) {
+  const taken = new Set(room.slots.filter((s, i) => s && i !== exceptSide).map(s => s.char));
+  if (validChar(pref) && !taken.has(pref)) return pref;
+  const free = CHARS.map((_, i) => i).filter(i => !taken.has(i));
+  return free[crypto.randomInt(free.length)];
+}
+
 function createRoom(isPublic) {
   const room = { code: makeCode(), public: isPublic, hostId: null, slots: [null, null, null, null], state: 'lobby', game: null, results: null, createdAt: Date.now() };
   rooms.set(room.code, room);
@@ -43,7 +54,7 @@ function createRoom(isPublic) {
 function roomView(room) {
   return {
     code: room.code, public: room.public, hostId: room.hostId, state: room.state, results: room.results,
-    slots: room.slots.map(s => s && { id: s.id, nickname: s.nickname, bot: !!s.bot, online: !!s.socketId || s.bot }),
+    slots: room.slots.map(s => s && { id: s.id, nickname: s.nickname, bot: !!s.bot, char: s.char, online: !!s.socketId || s.bot }),
   };
 }
 
@@ -62,7 +73,7 @@ function joinRoom(socket, room) {
     side = room.slots.findIndex(s => s && s.bot);
     if (side < 0) return { error: 'Soba je puna (4/4).' };
   }
-  room.slots[side] = { id: me.clientId, nickname: me.nickname, bot: false, socketId: socket.id };
+  room.slots[side] = { id: me.clientId, nickname: me.nickname, bot: false, socketId: socket.id, char: pickChar(room, me.char, side) };
   if (!room.hostId || !humans(room).some(h => h.id === room.hostId)) room.hostId = me.clientId;
   me.room = room.code;
   socket.join('room:' + room.code);
@@ -107,7 +118,7 @@ function startGame(room) {
 function endGame(room, g) {
   const players = g.players.filter(Boolean).map(p => ({
     id: p.id, nickname: p.nickname, bot: !!(room.slots[p.side] && room.slots[p.side].isBot),
-    side: p.side, place: p.place, lives: p.lives,
+    side: p.side, place: p.place, lives: p.lives, char: room.slots[p.side] ? room.slots[p.side].char : null,
   }));
   players.sort((a, b) => a.place - b.place);
   const record = {
@@ -135,9 +146,12 @@ io.on('connection', socket => {
     const clientId = String((msg && msg.clientId) || '').slice(0, 64);
     if (!nickname) return ack({ error: 'Nadimak mora imati 2-16 znakova.' });
     if (!/^[a-zA-Z0-9-]{8,64}$/.test(clientId)) return ack({ error: 'Neispravan ID.' });
+    const char = Number(msg && msg.char);
     const p = db.touchPlayer(clientId, nickname);
     if (p.banned) return ack({ error: 'Tvoj račun je blokiran.' });
-    online.set(socket.id, { clientId, nickname, room: null, socket });
+    if (validChar(char)) p.lastChar = char;
+    const prev = online.get(socket.id);
+    online.set(socket.id, { clientId, nickname, room: prev ? prev.room : null, socket, char: validChar(char) ? char : -1 });
     ack({ ok: true });
   });
 
@@ -163,6 +177,28 @@ io.on('connection', socket => {
 
   socket.on('leaveRoom', () => leaveRoom(socket));
 
+  socket.on('setChar', (msg, ack) => {
+    ack = typeof ack === 'function' ? ack : () => {};
+    const me = online.get(socket.id); if (!me) return ack({ error: 'Najprije upiši nadimak.' });
+    let c = Number(msg && msg.char);
+    const random = c === -1;
+    if (!random && !validChar(c)) return ack({ error: 'Nepoznat lik.' });
+    const room = me.room && rooms.get(me.room);
+    if (room) {
+      if (room.state !== 'lobby') return ack({ error: 'Lik se ne može mijenjati tijekom igre.' });
+      const side = room.slots.findIndex(s => s && s.socketId === socket.id);
+      if (side >= 0) {
+        if (random) c = pickChar(room, -1, side);
+        else if (room.slots.some((s, i) => s && i !== side && s.char === c)) return ack({ error: 'Taj lik je već zauzet u ovoj sobi.' });
+        room.slots[side].char = c;
+        broadcastRoom(room);
+      }
+    } else if (random) c = crypto.randomInt(CHARS.length);
+    me.char = c;
+    if (db.players[me.clientId]) { db.players[me.clientId].lastChar = c; db.save(); }
+    ack({ ok: true, char: c });
+  });
+
   function hostRoom() {
     const me = online.get(socket.id);
     const room = me && me.room && rooms.get(me.room);
@@ -172,8 +208,8 @@ io.on('connection', socket => {
   socket.on('addBot', () => {
     const room = hostRoom(); if (!room) return;
     const side = room.slots.findIndex(s => !s); if (side < 0) return;
-    const names = ['Robo', 'Čip', 'Bajt', 'Vatko', 'Zuko'];
-    room.slots[side] = { id: 'bot-' + crypto.randomUUID(), nickname: 'Bot ' + names[crypto.randomInt(names.length)], bot: true, isBot: true };
+    const char = pickChar(room, -1);
+    room.slots[side] = { id: 'bot-' + crypto.randomUUID(), nickname: 'Bot ' + CHARS[char].name, bot: true, isBot: true, char };
     broadcastRoom(room);
   });
 
