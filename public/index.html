@@ -41,9 +41,10 @@
     <ol id="leaderboard" class="board"></ol>
     <details class="help">
       <summary>Kako se igra?</summary>
-      <p>Svaki igrač ima 100 života i brani jednu stranu arene od hrpe loptica. Kad loptica prođe kroz tvoju stranu, gubiš život. Kad ostaneš bez života, tvoja strana postaje zid.</p>
-      <p><b>Računalo:</b> strelice ili A/D za kretanje, razmaknica za udarac.<br><b>Mobitel:</b> povlači prstom po ekranu, gumb <b>BUM</b> za udarac.</p>
-      <p>Udarac pogođen točno u trenutku kad loptica dođe do reketa ubrzava je i čini je opasnom za protivnike.</p>
+      <p>Svaki igrač stoji u svom prstenu, ima 100 života i brani jednu stranu arene od hrpe loptica. Kad loptica prođe kroz tvoju stranu, gubiš život. Kad ostaneš bez života, tvoja strana postaje zid.</p>
+      <p><b>Računalo:</b> miš, strelice ili A/D za kretanje, razmaknica za udarni val.<br><b>Mobitel:</b> povlači prstom po ekranu, gumb <b>VAL</b> za udarni val.</p>
+      <p><b>Fizika:</b> loptica se odbija od prstena kao od pravog tijela. Ako u trenutku udarca juriš u stranu, loptica dobije dio tvog zamaha: skrene i ubrza.</p>
+      <p><b>Udarni val:</b> energija se puni sama i sa svakim odbijanjem. Kad je puna, val odbaci sve loptice oko tebe od tvog gola i one postanu tvoje.</p>
       <p><b>37 power-upova</b> povremeno se pojavi u areni. Loptica poprimi boju igrača koji ju je zadnji udario, a power-up koji ta loptica pogodi ide tom igraču:</p>
       <ul class="pu-list" id="pu-list"></ul>
     </details>
@@ -82,7 +83,7 @@
     <div id="banner" class="banner hidden"></div>
     <div id="dark" class="dark hidden"></div>
     <div id="gfx" class="gfxbar"></div>
-    <button id="btn-smash" class="smash">BUM</button>
+    <button id="btn-wave" class="wave" title="Udarni val (razmaknica)">VAL</button>
     <button id="btn-quit" class="quit" title="Izađi">✕</button>
   </section>
 </div>

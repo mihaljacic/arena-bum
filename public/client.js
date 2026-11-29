@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { buildCharacter, animateCharacter, renderThumbnails } from './chars3d.js';
 import { PU, FX, GFX, FX_LIST, GFX_LIST, FX_ICON, GFX_ICON } from './powerups.js';
 
-const SIZE = 600, CORNER = 70, PADDLE_LEN = 96, PADDLE_DEPTH = 22, BALL_R = 10, PADDLE_SPEED = 760;
+const SIZE = 600, CORNER = 70, BALL_R = 10, PADDLE_SPEED = 760;
+// Prsten oko igrača (isto kao game.js): promjer i udaljenost središta od ruba
+const RING_D = 92, RING_DEPTH = 22, PADDLE_LEN = RING_D, WAVE_R = 150;
 const SHIELD_THICK = 8, PU_R = 18;
-const PADDLE_THICK = 14, PADDLE_SAG = 12, PADDLE_BASE = PADDLE_DEPTH - PADDLE_SAG / 2;   // isto kao game.js
 const MAX_PARTICLES = 450;
 const KEY_SPEED = 1350, AIM_SPEED = 2600;   // brzina igračevog reketa: tipkovnica / miš i prst (isto kao game.js)
 const PILLAR_R = 16, BUMPER_R = 22;
@@ -16,7 +17,7 @@ function twinPos(pos, len) {
   if (Math.abs(m - pos) < len + 6) m = pos + (pos <= SIZE / 2 ? 1 : -1) * (len + 6);
   return Math.max(CORNER + len / 2, Math.min(SIZE - CORNER - len / 2, m));
 }
-const pillarAlong = [SIZE / 2 - 110, SIZE / 2 + 110], PILLAR_DEPTH = 78;
+const pillarAlong = [SIZE / 2 - 120, SIZE / 2 + 120], PILLAR_DEPTH = 100;
 let myLen = PADDLE_LEN, mySpeed = PADDLE_SPEED;
 const clampPos = (v, len) => Math.max(CORNER + len / 2, Math.min(SIZE - CORNER - len / 2, v));
 const COLORS = ['#ff5a5f', '#3ec1ff', '#ffd23f', '#6ee36e'];
@@ -221,8 +222,8 @@ function beep(freq, dur = 0.06, type = 'square', vol = 0.06) {
 let renderer, scene, camera, camBase = new THREE.Vector3(), camTarget = new THREE.Vector3();
 const sideObj = [];   // po strani: { paddle, goal, wall, char, label }
 const balls = [], particles = [];
-let ballGeo, partGeo, paddleGeo, blackhole, aimCam;
-const bumperMeshes = [], windLines = [];
+let ballGeo, partGeo, blackhole, aimCam;
+const bumperMeshes = [], windLines = [], waves = [];
 
 function initScene() {
   if (renderer) return true;
@@ -279,11 +280,8 @@ function initScene() {
     const wall = new THREE.Mesh(new THREE.BoxGeometry(horiz ? goalLen : 0.3, 0.6, horiz ? 0.3 : goalLen), new THREE.MeshStandardMaterial({ color: '#6b5fa8', roughness: 0.7 }));
     const wp = sidePoint3(s, SIZE / 2, 0.15 * U); wall.position.set(wp.x, 0.3, wp.z); wall.castShadow = wall.receiveShadow = true; scene.add(wall);
 
-    paddleGeo ||= paddleGeometry();
-    const paddle = new THREE.Mesh(paddleGeo,
-      new THREE.MeshStandardMaterial({ color: COLORS[s], emissive: COLORS[s], emissiveIntensity: 0.35, roughness: 0.3 }));
-    paddle.rotation.y = CAM_ANGLE[s];   // lokalni -z (prema areni) okrenut prema sredini
-    paddle.castShadow = true; scene.add(paddle);
+    const paddle = makeRing(COLORS[s]);   // prsten oko lika
+    scene.add(paddle);
 
     const label = document.createElement('div'); label.className = 'lbl'; label.innerHTML = '<div class="n"></div><div class="l"></div><div class="f"></div>';
     label.querySelector('.n').style.color = COLORS[s];
@@ -293,9 +291,8 @@ function initScene() {
       new THREE.MeshStandardMaterial({ color: '#6ee36e', emissive: '#6ee36e', emissiveIntensity: 0.8, transparent: true, opacity: 0.4 }));
     const shp = sidePoint3(s, SIZE / 2, SHIELD_THICK / 2); shield.position.set(shp.x, 0.25, shp.z); shield.visible = false; scene.add(shield);
     // drugi reket (power-up) i stupovi ispred gola
-    const twin = new THREE.Mesh(paddleGeo, paddle.material.clone());
-    twin.material.transparent = true; twin.material.opacity = 0.8;
-    twin.rotation.y = CAM_ANGLE[s]; twin.visible = false; twin.castShadow = true; scene.add(twin);
+    const twin = makeRing(COLORS[s], 0.75);
+    twin.visible = false; scene.add(twin);
     const pillars = pillarAlong.map(a => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(PILLAR_R / U, PILLAR_R / U * 1.15, 0.8, 20), new THREE.MeshStandardMaterial({ color: '#e9d8a6', roughness: 0.5 }));
       const q = sidePoint3(s, a, PILLAR_DEPTH); m.position.set(q.x, 0.4, q.z); m.visible = false; m.castShadow = true; scene.add(m); return m;
@@ -330,19 +327,22 @@ function initScene() {
   return true;
 }
 
-// Zakrivljeni reket: luk (tetiva PADDLE_LEN, izbočenje PADDLE_SAG) debljine PADDLE_THICK sa zaobljenim krajevima.
-// Oblik se crta u ravnini (x = duž strane, y = prema areni), izvuče u visinu i okrene tako da y gleda u arenu.
-function paddleGeometry() {
-  const half = PADDLE_LEN / 2, Rc = (half * half + PADDLE_SAG * PADDLE_SAG) / (2 * PADDLE_SAG);
-  const a = Math.asin(half / Rc), cy = PADDLE_SAG - Rc, t = PADDLE_THICK / 2;
-  const k = 1 / U, top = Math.PI / 2;
-  const sh = new THREE.Shape();
-  sh.absarc(0, cy * k, (Rc + t) * k, top + a, top - a, true);                       // prednja strana (prema areni)
-  sh.absarc(half * k, 0, t * k, top - a, top - a - Math.PI, true);                   // desni zaobljeni kraj
-  sh.absarc(0, cy * k, (Rc - t) * k, top - a, top + a, false);                      // stražnja strana
-  sh.absarc(-half * k, 0, t * k, top + a + Math.PI, top + a, true);                  // lijevi zaobljeni kraj
-  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.3, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 3, curveSegments: 24 });
-  g.rotateX(-Math.PI / 2);          // izvlačenje ide u visinu, oblik "prema areni" postaje -z
+// Prsten oko igrača: svijetleći torus, prozirni pod i tanki unutarnji obruč. Polumjer 1 = RING_D/2.
+const ringGeo = { torus: null, disc: null, inner: null };
+function makeRing(color, opacity = 1) {
+  const R = RING_D / 2 / U;
+  ringGeo.torus ||= new THREE.TorusGeometry(R, 0.11, 14, 56);
+  ringGeo.disc ||= new THREE.CircleGeometry(R, 48);
+  ringGeo.inner ||= new THREE.TorusGeometry(R * 0.82, 0.025, 6, 48);
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.4, roughness: 0.25, metalness: 0.2, transparent: opacity < 1, opacity });
+  const torus = new THREE.Mesh(ringGeo.torus, mat); torus.rotation.x = Math.PI / 2; torus.position.y = 0.13; torus.castShadow = true; g.add(torus);
+  const disc = new THREE.Mesh(ringGeo.disc, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16 * opacity }));
+  disc.rotation.x = -Math.PI / 2; disc.position.y = 0.025; g.add(disc);
+  const inner = new THREE.Mesh(ringGeo.inner, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5 * opacity }));
+  inner.rotation.x = Math.PI / 2; inner.position.y = 0.03; g.add(inner);
+  g.userData = { mat, disc: disc.material, inner };
+  g.material = mat;   // da postojeći kod (boja, sjaj) radi i dalje
   return g;
 }
 
@@ -491,12 +491,37 @@ socket.on('state', s => {
   for (const e of s.e) handleEvent(e);
 });
 
+function spawnWave(s) {
+  const o = sideObj[s];
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 64), new THREE.MeshBasicMaterial({ color: COLORS[s], transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
+  m.rotation.x = -Math.PI / 2; m.position.copy(o.paddle.position).setY(0.06);
+  m.userData = { t: 0 }; scene.add(m); waves.push(m);
+}
+function updateWaves(dt) {
+  const maxR = (WAVE_R + 20) / U;
+  for (const w of waves) { w.userData.t += dt; const k = Math.min(1, w.userData.t / 0.35); w.scale.setScalar(0.3 + k * (maxR - 0.3)); w.material.opacity = 0.8 * (1 - k); }
+  for (let i = waves.length - 1; i >= 0; i--) if (waves[i].userData.t >= 0.35) { scene.remove(waves[i]); waves[i].geometry.dispose(); waves.splice(i, 1); }
+}
+
 function charPos(s) { const o = sideObj[s]; return o && o.char ? o.char.position.clone().add(new THREE.Vector3(0, 0.8, 0)) : new THREE.Vector3(); }
 
 function handleEvent(e) {
   if (!renderer) return;
   const o = sideObj[e.side] || sideObj[0];
-  if (e.t === 'hit') { beep(520 + Math.random() * 80); if (o.char) o.char.userData.swing = 1; }
+  if (e.t === 'hit') {
+    // jačina udarca: jači udarac = viši ton, iskre i (ako je moj) lagana treslica
+    const f = e.f || 0.3;
+    beep(420 + f * 400 + Math.random() * 60, 0.05 + f * 0.05, 'square', 0.04 + f * 0.05);
+    if (o.char) o.char.userData.swing = 1;
+    if (f > 0.55) burst(o.paddle.position.clone().setY(0.3), '#ffffff', Math.round(f * 12), 2);
+    if (f > 0.75 && e.side === mySide) shake = Math.max(shake, 0.12);
+  }
+  if (e.t === 'wave') {
+    spawnWave(e.side); if (o.char) o.char.userData.swing = 1;
+    beep(160, 0.25, 'sine', 0.12); setTimeout(() => beep(240, 0.2, 'triangle', 0.08), 60);
+    if (e.side === mySide) shake = Math.max(shake, 0.2);
+  }
+  if (e.t === 'launch') beep(760, 0.08, 'triangle', 0.06);
   if (e.t === 'wall') beep(260, 0.04, 'triangle', 0.04);
   if (e.t === 'bumper') beep(820, 0.05, 'sine', 0.06);
   if (e.t === 'clack') beep(700, 0.03, 'triangle', 0.05);
@@ -511,7 +536,6 @@ function handleEvent(e) {
     burst(charPos(e.side), info.color, 22, 4);
     banner(`${info.icon} ${who}: ${info.name}${to}`, info.color);
   }
-  if (e.t === 'smash') { beep(880, 0.12, 'sawtooth', 0.07); if (o.char) o.char.userData.swing = 1; burst(o.paddle.position, '#ffb347', 14, 2); }
   if (e.t === 'goal' || e.t === 'boom') {
     const boom = e.t === 'boom';
     beep(boom ? 70 : 140, boom ? 0.5 : 0.25, 'sawtooth', boom ? 0.12 : 0.08);
@@ -544,7 +568,7 @@ function getState(now) {
   const amap = new Map(a.s.b.map(x => [x[0], x]));
   const bl = b.s.b.map(x => { const p = amap.get(x[0]); const xx = p ? p[1] + (x[1] - p[1]) * k : x[1], yy = p ? p[2] + (x[2] - p[2]) * k : x[2]; return [xx, yy, x[3], x[4], x[5], x[6], x[7]]; });
   const players = b.s.p.map((p, i) => p && {
-    pos: a.s.p[i] ? a.s.p[i][0] + (p[0] - a.s.p[i][0]) * k : p[0], lives: p[1], alive: !!p[2], cool: p[3],
+    pos: a.s.p[i] ? a.s.p[i][0] + (p[0] - a.s.p[i][0]) * k : p[0], lives: p[1], alive: !!p[2], energy: p[3],
     len: a.s.p[i] ? a.s.p[i][4] + (p[4] - a.s.p[i][4]) * k : p[4], fx: p[5] || 0,
   });
   const lm = mySide >= 0 && latest.s.p[mySide];
@@ -567,14 +591,14 @@ window.addEventListener('keydown', e => {
   if ($('scr-game').classList.contains('hidden')) return;
   if (['ArrowLeft', 'KeyA'].includes(e.code)) { keys.l = 1; sendDir(); e.preventDefault(); }
   if (['ArrowRight', 'KeyD'].includes(e.code)) { keys.r = 1; sendDir(); e.preventDefault(); }
-  if (e.code === 'Space') { smash(); e.preventDefault(); }
+  if (e.code === 'Space') { fireWave(); e.preventDefault(); }
 });
 window.addEventListener('keyup', e => {
   if (['ArrowLeft', 'KeyA'].includes(e.code)) { keys.l = 0; sendDir(); }
   if (['ArrowRight', 'KeyD'].includes(e.code)) { keys.r = 0; sendDir(); }
 });
-function smash() { socket.emit('input', { smash: true }); }
-$('btn-smash').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); smash(); });
+function fireWave() { socket.emit('input', { wave: true }); }
+$('btn-wave').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fireWave(); });
 $('btn-quit').onclick = () => { if (confirm('Izaći iz igre? Bot će igrati umjesto tebe.')) { socket.emit('leaveRoom'); room = null; stopGameView(); show('scr-menu'); loadBoard(); } };
 
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
@@ -661,17 +685,20 @@ function update(st, dt, now, realDt = dt) {
     if (!p) { if (o.char) o.char.visible = false; o.twin.visible = false; continue; }
     const pos = s === mySide ? localPos : p.pos;
     const len = s === mySide ? myLen : p.len;
-    const pp = sidePoint3(s, pos, PADDLE_BASE);
-    o.paddle.position.set(pp.x, 0.04, pp.z);
-    o.paddle.scale.x = len / PADDLE_LEN;
+    const pp = sidePoint3(s, pos, RING_DEPTH);
+    o.paddle.position.set(pp.x, 0, pp.z);
+    o.paddle.scale.set(len / RING_D, 1, len / RING_D);
+    o.paddle.userData.inner.rotation.z = now / 500 * (s % 2 ? -1 : 1);
     o.twin.visible = open && has(p.fx, 'twin');
-    if (o.twin.visible) { const tp = sidePoint3(s, twinPos(pos, len), PADDLE_BASE); o.twin.position.set(tp.x, 0.04, tp.z); o.twin.scale.x = len / PADDLE_LEN; }
+    if (o.twin.visible) { const tp = sidePoint3(s, twinPos(pos, len), RING_DEPTH); o.twin.position.set(tp.x, 0, tp.z); o.twin.scale.set(len / RING_D, 1, len / RING_D); }
     const frozen = has(p.fx, 'frozen') || has(p.fx, 'stun'), fast = has(p.fx, 'fast');
     o.paddle.material.color.set(frozen ? '#bfefff' : has(p.fx, 'heavy') ? '#8d99ae' : COLORS[s]);
     o.paddle.material.emissive.set(frozen ? '#7fd8ff' : fast ? '#ffb347' : COLORS[s]);
-    o.paddle.material.emissiveIntensity = fast ? 0.6 + Math.sin(now / 60) * 0.3 : p.cool === 0 ? 0.6 + Math.sin(now / 150) * 0.15 : 0.2;
+    // pun val = prsten pulsira
+    o.paddle.material.emissiveIntensity = fast ? 0.6 + Math.sin(now / 60) * 0.3 : p.energy >= 100 ? 0.75 + Math.sin(now / 120) * 0.25 : 0.3;
+    o.paddle.userData.disc.opacity = p.energy >= 100 ? 0.28 : 0.16;
     if (o.char) {
-      const cp = sidePoint3(s, pos, -0.75 * U);
+      const cp = sidePoint3(s, pos, RING_DEPTH);   // lik stoji u sredini svog prstena
       if (!o.char.userData.out) o.char.position.set(cp.x, 0, cp.z);
       const v = Math.max(-1.5, Math.min(1.5, (pos - o.lastPos) / Math.max(dt, 0.001) / PADDLE_SPEED)) * SIGN[s];
       o.vel += (v - o.vel) * Math.min(1, dt * 12); o.lastPos = pos;
@@ -685,7 +712,7 @@ function update(st, dt, now, realDt = dt) {
       let x = (tmpV.x + 1) / 2 * window.innerWidth, y = (1 - tmpV.y) / 2 * window.innerHeight;
       if (s === mySide || y - lh < 4) {
         tmpV.copy(o.char.position).setY(0.6).project(camera);
-        x = (tmpV.x + 1) / 2 * window.innerWidth + 40 + lw / 2;
+        x = (tmpV.x + 1) / 2 * window.innerWidth + 75 + lw / 2;   // desno od prstena
         y = (1 - tmpV.y) / 2 * window.innerHeight + lh / 2;
       }
       o.label.style.left = Math.max(lw / 2 + 4, Math.min(window.innerWidth - lw / 2 - 4, x)) + 'px';
@@ -771,8 +798,12 @@ function update(st, dt, now, realDt = dt) {
     if (w && w.char) w.char.userData.swing = w.char.userData.swing > 0.2 ? w.char.userData.swing : 1;
   } else ov.classList.add('hidden');
 
-  $('btn-smash').classList.toggle('cool', !!(me && me.cool > 0));
-  $('btn-smash').style.display = me && me.alive ? '' : 'none';
+  // gumb VAL: krug se puni energijom
+  const wb = $('btn-wave'), en = me ? Math.max(0, Math.min(100, me.energy || 0)) : 0;
+  wb.style.display = me && me.alive ? '' : 'none';
+  wb.style.setProperty('--e', en + '%');
+  wb.classList.toggle('ready', en >= 100);
+  updateWaves(dt);
 }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 

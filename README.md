@@ -1,27 +1,33 @@
 # Arena Bum
 
-Online 3D party igra za do 4 igrača u stvarnom vremenu. Svaki igrač bira jednog od 20 likova, ima 100 života i zakrivljenim reketom brani svoju stranu arene od hrpe loptica (do 18 odjednom). Kad ostaneš bez života, tvoja strana postaje zid, a zadnji igrač koji ostane pobjeđuje.
+Online 3D party igra za do 4 igrača u stvarnom vremenu. Svaki igrač bira jednog od 20 likova, ima 100 života i iz svog prstena brani svoju stranu arene od hrpe loptica (do 18 odjednom). Kad ostaneš bez života, tvoja strana postaje zid, a zadnji igrač koji ostane pobjeđuje.
+
+## Kako se igra
+
+- Svaki igrač stoji u svom **prstenu** i brani svoju stranu arene. Loptica koja prođe kroz tvoju stranu oduzima život (kreće se sa 100).
+- **Fizika:** loptica se odbija od prstena kao od pravog tijela. Brzina i smjer prstena u trenutku udarca prenose se na lopticu, pa brz zamah mijenja i izlazni kut i brzinu.
+- **Udarni val** (razmaknica ili gumb VAL): energija se puni sama i sa svakim odbijanjem. Kad je puna, val odbaci sve loptice oko tebe od tvog gola i one postanu tvoje.
 
 ## Power-upovi (37)
 
-Povremeno se pojave u areni (svakih 3-6 s, do 4 odjednom). Loptica poprimi boju igrača koji ju je zadnji udario, a power-up koji ta loptica pogodi dobiva taj igrač.
+Povremeno se pojave u areni (svakih 3-6 s, do 4 odjednom). Loptica poprimi boju igrača koji ju je zadnji odbio, a power-up koji ta loptica pogodi dobiva taj igrač.
 
 **Za tebe**
 
 | | Power-up | Učinak |
 |---|---|---|
-| 📏 | Veliki reket | tvoj reket je 50 % duži (8 s) |
-| ⚡ | Brzi reket | tvoj reket je brži (8 s) |
+| 📏 | Veliki prsten | tvoj prsten je 40 % veći (8 s) |
+| ⚡ | Brzi prsten | tvoj prsten se miče brže (8 s) |
 | 🛡️ | Štit | zid preko tvog gola (6 s) |
-| 🧲 | Magnet | loptice koje idu u tvoj gol skreću prema reketu (7 s) |
-| 👯 | Dvostruki reket | dobiješ drugi reket (8 s) |
-| 🍯 | Ljepilo | loptica se zalijepi za reket i poleti prema protivniku (8 s) |
-| 🎯 | Snajper | svaki tvoj udarac ide ravno u gol vođe (8 s) |
+| 🧲 | Magnet | loptice koje idu u tvoj gol skreću prema prstenu (7 s) |
+| 👯 | Dvostruki prsten | dobiješ drugi prsten (8 s) |
+| 🍯 | Ljepilo | loptica se zalijepi za prsten i poleti prema protivniku (8 s) |
+| 🎯 | Snajper | svaka tvoja odbijena loptica ide ravno u gol vođe (8 s) |
 | 🧛 | Vampir | svaki gol tvojom lopticom tebi vraća život (10 s) |
-| 💥 | Auto-udarac | svaki tvoj udarac je BUM (6 s) |
+| 🔋 | Nabijač | udarni val se puni 3x brže (6 s) |
 | 🏛️ | Stupovi | dva stupa čuvaju tvoj gol (8 s) |
 | 🐢 | Kornjača | loptice blizu tvog gola su upola sporije (7 s) |
-| 🤖 | Autopilot | reket brani sam (5 s) |
+| 🤖 | Autopilot | prsten brani sam (5 s) |
 | 🌀 | Portal | loptice iz tvog gola izlaze iz sredine prema protivniku (5 s) |
 | 👻 | Nevidljive loptice | protivnici ne vide tvoje loptice (6 s) |
 
@@ -32,7 +38,7 @@ Povremeno se pojave u areni (svakih 3-6 s, do 4 odjednom). Loptica poprimi boju 
 | ❤️ | +5 života | odmah dobiješ 5 života |
 | ✨ | Dodatne loptice | četiri nove loptice prema protivnicima |
 | 💖 | Veliko srce | odmah dobiješ 15 života |
-| 🎆 | Rafal | tri vruće loptice iz tvog reketa prema protivnicima |
+| 🎆 | Rafal | tri vruće loptice iz tvog prstena prema protivnicima |
 | 💣 | Bomba | velika loptica prema protivniku, gol = −5 života |
 | 🦹 | Lopov | ukradeš 3 života vođi |
 | 🌧️ | Kiša loptica | šest novih loptica odjednom |
@@ -42,13 +48,13 @@ Povremeno se pojave u areni (svakih 3-6 s, do 4 odjednom). Loptica poprimi boju 
 
 | | Power-up | Učinak |
 |---|---|---|
-| 🔻 | Mali protivnici | reketi protivnika se smanje (6 s) |
+| 🔻 | Mali protivnici | prstenovi protivnika se smanje (6 s) |
 | ❄️ | Zamrzavanje | protivnici su upola sporiji (4 s) |
 | 🔄 | Obrnute kontrole | protivnicima lijevo je desno (5 s) |
 | 😵 | Ošamućenost | protivnici se ne mogu micati (1,5 s) |
 | 🌑 | Mrak | protivnicima se smrači ekran (5 s) |
-| 🏋️ | Teški reket | reketi protivnika sporo kreću i koče (6 s) |
-| 🎲 | Ludi odskoci | protivnicima loptica odskače nasumično (6 s) |
+| 🏋️ | Teški prsten | prstenovi protivnika sporo kreću i koče (6 s) |
+| 🎲 | Ludi odskoci | od prstenova protivnika loptica odskače nasumično (6 s) |
 
 **Cijela arena**
 

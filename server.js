@@ -240,7 +240,7 @@ io.on('connection', socket => {
     const clean = {};
     if (Number.isFinite(msg.dir)) clean.dir = msg.dir;
     if (Number.isFinite(msg.target)) clean.target = msg.target;
-    if (msg.smash === true) clean.smash = true;
+    if (msg.wave === true || msg.smash === true) clean.wave = true;
     if (Number.isInteger(msg.q) && msg.q >= 0) clean.q = msg.q;
     room.game.input(me.clientId, clean);
   });
