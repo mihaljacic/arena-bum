@@ -76,7 +76,7 @@
       </div>
     </section>
     <section id="tab-games" class="hidden">
-      <div class="panel"><table><thead><tr><th>Vrijeme</th><th>Soba</th><th>Trajanje</th><th>Poredak</th><th></th></tr></thead><tbody id="gtable"></tbody></table></div>
+      <div class="panel"><table><thead><tr><th>Vrijeme</th><th>Igra</th><th>Soba</th><th>Trajanje</th><th>Poredak</th><th></th></tr></thead><tbody id="gtable"></tbody></table></div>
     </section>
     <section id="tab-rooms" class="hidden">
       <div class="panel"><table><thead><tr><th>Kod</th><th>Vrsta</th><th>Stanje</th><th>Igrači</th><th>Vrijeme igre</th><th></th></tr></thead><tbody id="rtable"></tbody></table></div>
@@ -138,9 +138,10 @@
     if (tab === 'players') { players = await api('GET', '/api/admin/players'); renderPlayers(); }
     if (tab === 'games') {
       const g = await api('GET', '/api/admin/games');
-      $('gtable').innerHTML = g.length ? g.map(x => `<tr><td>${fmtDate(x.endedAt)}</td><td>${esc(x.room)} ${x.public ? '' : '🔒'}</td><td>${fmtDur(x.duration)}</td>
+      const MODE_NAMES = { defense: '🛡️ Obrana', sumo: '🥋 Sumo', crystals: '💎 Kristali', bomb: '💣 Vruća bomba', tiles: '🧱 Pod koji se ruši', paint: '🎨 Oboji arenu' };
+      $('gtable').innerHTML = g.length ? g.map(x => `<tr><td>${fmtDate(x.endedAt)}</td><td>${MODE_NAMES[x.mode || 'defense'] || esc(x.mode)}</td><td>${esc(x.room)} ${x.public ? '' : '🔒'}</td><td>${fmtDur(x.duration)}</td>
         <td>${x.players.map(p => `${p.place}. ${esc(p.nickname)}${p.bot ? ' <span class="muted">(bot)</span>' : ''}`).join(' &nbsp; ')}</td>
-        <td><button class="btn sm red" data-delgame="${esc(x.id)}">Obriši</button></td></tr>`).join('') : '<tr><td colspan="5" class="muted">Još nema odigranih igara.</td></tr>';
+        <td><button class="btn sm red" data-delgame="${esc(x.id)}">Obriši</button></td></tr>`).join('') : '<tr><td colspan="6" class="muted">Još nema odigranih igara.</td></tr>';
     }
     if (tab === 'rooms') {
       const r = await api('GET', '/api/admin/rooms');

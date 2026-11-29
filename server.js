@@ -4,7 +4,8 @@ const crypto = require('crypto');
 const path = require('path');
 const { Server } = require('socket.io');
 const db = require('./db');
-const { Game, BOT_LEVELS } = require('./game');
+const { BOT_LEVELS } = require('./game');
+const { MODES, MODE_IDS } = require('./modes');
 const CHARS = require('./public/characters.json');
 
 const PORT = process.env.PORT || 3000;
@@ -46,14 +47,16 @@ function pickChar(room, pref, exceptSide = -1) {
 }
 
 function createRoom(isPublic) {
-  const room = { code: makeCode(), public: isPublic, hostId: null, slots: [null, null, null, null], state: 'lobby', game: null, results: null, createdAt: Date.now() };
+  // mode: odabrana igra ('random' = svaki put druga); current: igra koja se trenutno igra
+  const room = { code: makeCode(), public: isPublic, hostId: null, slots: [null, null, null, null], state: 'lobby', game: null, results: null,
+    mode: isPublic ? 'random' : 'defense', current: null, createdAt: Date.now() };
   rooms.set(room.code, room);
   return room;
 }
 
 function roomView(room) {
   return {
-    code: room.code, public: room.public, hostId: room.hostId, state: room.state, results: room.results,
+    code: room.code, public: room.public, hostId: room.hostId, state: room.state, results: room.results, mode: room.mode, current: room.current,
     slots: room.slots.map(s => s && { id: s.id, nickname: s.nickname, bot: !!s.bot, level: s.level, char: s.char, online: !!s.socketId || s.bot }),
   };
 }
@@ -110,7 +113,12 @@ function startGame(room) {
   if (n < 2) return 'Potrebna su barem 2 igrača (dodaj bota).';
   room.state = 'playing';
   room.results = null;
-  room.game = new Game(room.slots.map(s => s && { id: s.id, nickname: s.nickname, bot: !!s.bot, level: s.level }), g => endGame(room, g));
+  // nasumično: druga igra nego prošli put
+  let mode = room.mode;
+  if (mode === 'random') { const opts = MODE_IDS.filter(m => m !== room.current); mode = opts[crypto.randomInt(opts.length)]; }
+  room.current = mode;
+  room.game = new MODES[mode].Game(room.slots.map(s => s && { id: s.id, nickname: s.nickname, bot: !!s.bot, level: s.level }), g => endGame(room, g));
+  room.game.mode = mode;
   broadcastRoom(room);
   return null;
 }
@@ -118,11 +126,11 @@ function startGame(room) {
 function endGame(room, g) {
   const players = g.players.filter(Boolean).map(p => ({
     id: p.id, nickname: p.nickname, bot: !!(room.slots[p.side] && room.slots[p.side].isBot),
-    side: p.side, place: p.place, lives: p.lives, char: room.slots[p.side] ? room.slots[p.side].char : null,
+    side: p.side, place: p.place, lives: p.lives, score: p.score, char: room.slots[p.side] ? room.slots[p.side].char : null,
   }));
   players.sort((a, b) => a.place - b.place);
   const record = {
-    id: crypto.randomUUID(), room: room.code, public: room.public,
+    id: crypto.randomUUID(), room: room.code, public: room.public, mode: room.current,
     startedAt: g.startedAt, endedAt: Date.now(), duration: Math.round(g.time),
     players, winner: players[0] && players[0].nickname,
   };
@@ -214,6 +222,11 @@ io.on('connection', socket => {
     broadcastRoom(room);
   });
 
+  socket.on('setMode', msg => {
+    const room = hostRoom(); if (!room || !msg) return;
+    if (msg.mode === 'random' || MODE_IDS.includes(msg.mode)) { room.mode = msg.mode; broadcastRoom(room); }
+  });
+
   socket.on('setBotLevel', msg => {
     const room = hostRoom(); if (!room || !msg) return;
     const s = room.slots[Number(msg.side)];
@@ -240,6 +253,11 @@ io.on('connection', socket => {
     const clean = {};
     if (Number.isFinite(msg.dir)) clean.dir = msg.dir;
     if (Number.isFinite(msg.target)) clean.target = msg.target;
+    // mini-igre: smjer kretanja (tipke) ili točka u areni (miš/prst) i akcija
+    const pair = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) ? [v[0], v[1]] : null;
+    if (pair(msg.move)) clean.move = pair(msg.move);
+    if (pair(msg.aim)) clean.aim = pair(msg.aim);
+    if (msg.action === true) clean.action = true;
     if (msg.wave === true || msg.smash === true) clean.wave = true;
     if (Number.isInteger(msg.q) && msg.q >= 0) clean.q = msg.q;
     room.game.input(me.clientId, clean);

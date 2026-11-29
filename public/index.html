@@ -45,7 +45,8 @@
       <p><b>Računalo:</b> miš, strelice ili A/D za kretanje, razmaknica za udarni val.<br><b>Mobitel:</b> povlači prstom po ekranu, gumb <b>VAL</b> za udarni val.</p>
       <p><b>Fizika:</b> loptica se odbija od prstena kao od pravog tijela. Ako u trenutku udarca juriš u stranu, loptica dobije dio tvog zamaha: skrene i ubrza.</p>
       <p><b>Udarni val:</b> energija se puni sama i sa svakim odbijanjem. Kad je puna, val odbaci sve loptice oko tebe od tvog gola i one postanu tvoje.</p>
-      <p><b>37 power-upova</b> povremeno se pojavi u areni. Loptica poprimi boju igrača koji ju je zadnji udario, a power-up koji ta loptica pogodi ide tom igraču:</p>
+      <p><b>6 igara</b>: domaćin sobe bira igru (ili nasumično). Osim Obrane tu su Sumo, Lov na kristale, Vruća bomba, Pod koji se ruši i Oboji arenu. U njima se krećeš po cijeloj areni: mišem ili prstom pokažeš kamo, ili WASD/strelice; razmaknica ili gumb dolje desno je akcija igre.</p>
+      <p><b>Obrana, 37 power-upova</b> povremeno se pojavi u areni. Loptica poprimi boju igrača koji ju je zadnji udario, a power-up koji ta loptica pogodi ide tom igraču:</p>
       <ul class="pu-list" id="pu-list"></ul>
     </details>
   </section>
@@ -59,6 +60,9 @@
       </div>
       <button class="btn small" id="btn-copy">Kopiraj poveznicu</button>
     </div>
+    <div class="mode-title">Igra</div>
+    <div id="modes" class="modes"></div>
+    <p class="muted mode-how" id="mode-how"></p>
     <ul id="slots" class="slots"></ul>
     <div id="results" class="results hidden"></div>
     <button class="btn" id="btn-pick2">🎭 Promijeni lika</button>
@@ -83,6 +87,7 @@
     <div id="banner" class="banner hidden"></div>
     <div id="dark" class="dark hidden"></div>
     <div id="gfx" class="gfxbar"></div>
+    <div id="hud" class="hud"></div>
     <button id="btn-wave" class="wave" title="Udarni val (razmaknica)">VAL</button>
     <button id="btn-quit" class="quit" title="Izađi">✕</button>
   </section>

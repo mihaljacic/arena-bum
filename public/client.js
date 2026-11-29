@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { buildCharacter, animateCharacter, renderThumbnails } from './chars3d.js';
 import { PU, FX, GFX, FX_LIST, GFX_LIST, FX_ICON, GFX_ICON } from './powerups.js';
+import { MODES, RANDOM } from './modes.js';
+import { MiniView } from './minigames.js';
 
 const SIZE = 600, CORNER = 70, BALL_R = 10, PADDLE_SPEED = 760;
 // Prsten oko igrača (isto kao game.js): promjer i udaljenost središta od ruba
@@ -153,12 +155,29 @@ socket.on('room', r => {
   renderLobby();
 });
 
+// odabir igre u sobi (domaćin bira, ostali vide)
+function renderModes(r, isHost) {
+  const box = $('modes'); box.innerHTML = '';
+  for (const [id, m] of [...Object.entries(MODES), ['random', RANDOM]]) {
+    const b = document.createElement(isHost ? 'button' : 'div');
+    b.className = 'mode' + (r.mode === id ? ' sel' : '');
+    b.innerHTML = '<span class="mi"></span><b></b><small></small>';
+    b.querySelector('.mi').textContent = m.icon; b.querySelector('b').textContent = m.name; b.querySelector('small').textContent = m.short;
+    if (isHost) b.onclick = () => socket.emit('setMode', { mode: id });
+    else if (r.mode !== id) b.classList.add('dim');
+    box.appendChild(b);
+  }
+  const cur = r.mode === 'random' ? RANDOM : MODES[r.mode];
+  $('mode-how').textContent = cur ? (r.mode === 'random' ? 'Svaka partija bit će druga igra.' : cur.how) : '';
+}
+
 function renderLobby() {
   stopGameView();
   show('scr-lobby');
   const r = room, isHost = r.hostId === clientId;
   $('lobby-code').textContent = r.code;
   $('lobby-type').textContent = r.public ? 'Javna soba' : 'Privatna soba';
+  renderModes(r, isHost);
   const ul = $('slots'); ul.innerHTML = '';
   r.slots.forEach((s, i) => {
     const li = document.createElement('li');
@@ -463,20 +482,57 @@ let snaps = [], running = false, localPos = SIZE / 2, keys = { l: 0, r: 0 }, sen
 let shake = 0, last = performance.now();
 let clockOffset = null;   // procjena: lokalno vrijeme dolaska − vrijeme igre na poslužitelju (ms)
 let inputSeq = 0;         // redni broj zadnje poslane naredbe za kretanje
+let mini = null;          // prikaz mini-igre (null = Obrana)
+let miniKeys = { u: 0, d: 0, l: 0, r: 0 }, sentMove = '0,0', lastAimSent = 0, pendingAim = null;
+
+// Zajednička interpolacija prema vremenu igre (koriste je mini-igre)
+function interp(now) {
+  if (!snaps.length) return null;
+  const latest = snaps[snaps.length - 1];
+  let a = latest, b = latest, k = 1;
+  if (clockOffset != null && latest.s.cd === 0) {
+    const rt = now - clockOffset - INTERP_DELAY;
+    for (let i = snaps.length - 1; i > 0; i--) { a = snaps[i - 1]; b = snaps[i]; if (snaps[i - 1].ms <= rt) break; }
+    const span = b.ms - a.ms;
+    k = span > 0 ? Math.max(0, Math.min(1, (rt - a.ms) / span)) : 1;
+  }
+  return { a, b, k, latest, sinceLatest: (now - latest.at) / 1000 };
+}
 
 function startGameView() {
   clearTimeout(endTimer);
   $('picker').classList.add('hidden');
   if (!initScene()) return;
   snaps = []; clockOffset = null; inputSeq = 0; localPos = SIZE / 2; target = null; sentTarget = null; sentDir = 0;
+  if (mini) { mini.stop(); mini = null; }
+  const mode = room.current || 'defense';
+  $('btn-wave').textContent = MODES[mode].action;
+  $('labels').classList.toggle('mini', mode !== 'defense');
+  sideObj.forEach(o => { o.label.style.display = mode === 'defense' && room.slots[sideObj.indexOf(o)] ? '' : 'none'; });
+  if (mode !== 'defense') {
+    miniKeys = { u: 0, d: 0, l: 0, r: 0 }; sentMove = '0,0'; pendingAim = null;
+    mini = new MiniView({
+      renderer, camera, chars: CHARS, room: () => room, mySide: () => mySide, interp, labels: $('labels'), overlay: $('overlay'),
+      banner, beep, toast, escapeHtml,
+    }, mode);
+    $('dark').classList.add('hidden'); $('gfx').textContent = '';
+    show('scr-game'); resize();
+    if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
+    return;
+  }
+  setupSides();
   for (const p of particles) scene.remove(p); particles.length = 0;
   clearPowerups();
   $('dark').classList.add('hidden');
   show('scr-game');
-  setupSides(); resize();
+  resize();
   if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
 }
-function stopGameView() { running = false; $('overlay').classList.add('hidden'); $('dark').classList.add('hidden'); }
+function stopGameView() {
+  running = false; $('overlay').classList.add('hidden'); $('dark').classList.add('hidden');
+  if (mini) { mini.stop(); mini = null; }
+  $('hud').textContent = '';
+}
 
 socket.on('state', s => {
   const at = performance.now(), ms = s.t * 1000;
@@ -488,7 +544,7 @@ socket.on('state', s => {
   }
   snaps.push({ at, ms, s });
   if (snaps.length > 60) snaps.shift();
-  for (const e of s.e) handleEvent(e);
+  for (const e of s.e) { if (mini) mini.event(e); else handleEvent(e); }
 });
 
 function spawnWave(s) {
@@ -587,6 +643,42 @@ function sendDir() {
   const d = (keys.r - keys.l) * (mySide >= 0 ? SIGN[mySide] : 1);
   if (d !== sentDir) { sentDir = d; target = null; sentTarget = null; socket.emit('input', { dir: d, q: ++inputSeq }); }
 }
+// Mini-igre: tipke WASD/strelice kreću lik u smjeru ekrana (gore = prema sredini arene)
+function sendMove() {
+  const sx = miniKeys.r - miniKeys.l, sy = miniKeys.u - miniKeys.d;
+  const s = mySide >= 0 ? mySide : 0, fwd = INWARD[s], right = [-fwd[1], fwd[0]];
+  let x = right[0] * sx + fwd[0] * sy, y = right[1] * sx + fwd[1] * sy;
+  const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
+  const key = x.toFixed(2) + ',' + y.toFixed(2);
+  if (key === sentMove) return;
+  sentMove = key; pendingAim = null;
+  socket.emit('input', { move: [x, y], q: ++inputSeq });
+}
+const MINI_KEYS = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
+window.addEventListener('keydown', e => {
+  if (!mini || $('scr-game').classList.contains('hidden')) return;
+  if (MINI_KEYS[e.code]) { miniKeys[MINI_KEYS[e.code]] = 1; sendMove(); e.preventDefault(); e.stopImmediatePropagation(); }
+  if (e.code === 'Space') { socket.emit('input', { action: true }); e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+window.addEventListener('keyup', e => {
+  if (!mini) return;
+  if (MINI_KEYS[e.code]) { miniKeys[MINI_KEYS[e.code]] = 0; sendMove(); e.stopImmediatePropagation(); }
+}, true);
+function pointerToFloor(e) {
+  if (mySide < 0 || !renderer) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, aimCam);
+  if (!ray.ray.intersectPlane(floorPlane, hit)) return null;
+  return [Math.max(0, Math.min(SIZE, hit.x * U + SIZE / 2)), Math.max(0, Math.min(SIZE, hit.z * U + SIZE / 2))];
+}
+function flushAim(now) {
+  if (!pendingAim || now - lastAimSent < 30) return;
+  lastAimSent = now; sentMove = '';
+  socket.emit('input', { aim: pendingAim.map(v => Math.round(v)), q: ++inputSeq });
+  pendingAim = null;
+}
+
 window.addEventListener('keydown', e => {
   if ($('scr-game').classList.contains('hidden')) return;
   if (['ArrowLeft', 'KeyA'].includes(e.code)) { keys.l = 1; sendDir(); e.preventDefault(); }
@@ -597,7 +689,7 @@ window.addEventListener('keyup', e => {
   if (['ArrowLeft', 'KeyA'].includes(e.code)) { keys.l = 0; sendDir(); }
   if (['ArrowRight', 'KeyD'].includes(e.code)) { keys.r = 0; sendDir(); }
 });
-function fireWave() { socket.emit('input', { wave: true }); }
+function fireWave() { socket.emit('input', mini ? { action: true } : { wave: true }); }
 $('btn-wave').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fireWave(); });
 $('btn-quit').onclick = () => { if (confirm('Izaći iz igre? Bot će igrati umjesto tebe.')) { socket.emit('leaveRoom'); room = null; stopGameView(); show('scr-menu'); loadBoard(); } };
 
@@ -617,6 +709,7 @@ stage.addEventListener('pointerdown', e => { dragging = true; stage.setPointerCa
 stage.addEventListener('pointermove', e => { if (dragging || e.pointerType === 'mouse') moveTo(e); });
 stage.addEventListener('pointerup', () => { dragging = false; });
 function moveTo(e) {
+  if (mini) { const p = pointerToFloor(e); if (p) { pendingAim = p; flushAim(performance.now()); } return; }
   const a = pointerToAlong(e); if (a == null) return;
   if (target != null && Math.abs(a - target) < 0.5) return;   // sitni drhtaj miša se ne šalje
   target = a; sentDir = 0;
@@ -633,6 +726,20 @@ const tmpV = new THREE.Vector3();
 function frame(now) {
   if (!running) return;
   const realDt = Math.min(0.25, (now - last) / 1000); last = now;
+  if (mini) {
+    flushAim(now);
+    const sh = mini.update(now, Math.min(0.05, realDt)) || 0;
+    camera.position.copy(camBase);
+    if (sh > 0) { camera.position.x += (Math.random() - 0.5) * sh; camera.position.y += (Math.random() - 0.5) * sh; }
+    camera.lookAt(camTarget);
+    const lp = snaps.length && mySide >= 0 ? snaps[snaps.length - 1].s.p[mySide] : null;
+    const wb = $('btn-wave'), en = lp ? lp[6] : 0;
+    wb.style.display = lp && lp[4] ? '' : 'none';
+    wb.style.setProperty('--e', en + '%'); wb.classList.toggle('ready', en >= 100);
+    renderer.render(mini.scene, camera);
+    requestAnimationFrame(frame);
+    return;
+  }
   flushTarget(now);
   const st = getState(now);
   if (st) update(st, Math.min(0.05, realDt), now, realDt);

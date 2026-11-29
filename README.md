@@ -2,7 +2,22 @@
 
 Online 3D party igra za do 4 igrača u stvarnom vremenu. Svaki igrač bira jednog od 20 likova, ima 100 života i iz svog prstena brani svoju stranu arene od hrpe loptica (do 18 odjednom). Kad ostaneš bez života, tvoja strana postaje zid, a zadnji igrač koji ostane pobjeđuje.
 
-## Kako se igra
+## Igre
+
+Domaćin sobe bira igru (ili 🎲 Nasumično, svaki put druga). Sve igre su za 2-4 igrača, prazna mjesta popune botovi (lagan, srednji, težak).
+
+| | Igra | Cilj | Akcija |
+|---|---|---|---|
+| 🛡️ | **Obrana** | brani svoj gol od hrpe loptica iz svog prstena (100 života) | udarni val |
+| 🥋 | **Sumo** | izguraj protivnike s okrugle platforme koja se smanjuje (3 života) | trzaj |
+| 💎 | **Lov na kristale** | skupi najviše kristala u 60 s; trzajem protivniku izbiješ do 3 kristala | trzaj |
+| 💣 | **Vruća bomba** | bomba prelazi dodirom; kad eksplodira, njezin držač ispada | trzaj |
+| 🧱 | **Pod koji se ruši** | pločice pucaju pod nogama; rupe se vraćaju sve sporije; zadnji na nogama pobjeđuje | skok |
+| 🎨 | **Oboji arenu** | oboji najviše poda svojom bojom u 60 s | mrlja boje |
+
+**Upravljanje u novim igrama:** mišem ili prstom pokažeš kamo lik ide, ili WASD/strelice; razmaknica ili gumb dolje desno je akcija.
+
+## Obrana: kako se igra
 
 - Svaki igrač stoji u svom **prstenu** i brani svoju stranu arene. Loptica koja prođe kroz tvoju stranu oduzima život (kreće se sa 100).
 - **Fizika:** loptica se odbija od prstena kao od pravog tijela. Brzina i smjer prstena u trenutku udarca prenose se na lopticu, pa brz zamah mijenja i izlazni kut i brzinu.
@@ -105,10 +120,12 @@ Aplikacija treba poslužitelj koji podržava WebSocket i stalno radi, npr. Rende
 ## Struktura
 
 - `server.js`: HTTP poslužitelj, Socket.IO, sobe i admin API
-- `game.js`: logika igre (fizika, botovi, životi), izvodi se na poslužitelju
+- `modes/`: pravila igara (`base2d.js` zajednička osnova, `sumo.js`, `crystals.js`, `bomb.js`, `tiles.js`, `paint.js`, popis u `index.js`)
+- `game.js`: logika Obrane (fizika, botovi, power-upovi), izvodi se na poslužitelju
 - `db.js`: spremanje igrača i rezultata u JSON datoteku
 - `public/index.html`, `client.js`, `style.css`: igra (3D prikaz pomoću Three.js)
 - `public/characters.json`: popis 20 likova (ime, boje, dijelovi)
 - `public/chars3d.js`: gradnja i animacija 3D likova
 - `public/powerups.js`: ikone, nazivi i opisi power-upova
+- `public/modes.js`, `public/minigames.js`: opisi igara i 3D prikaz novih igara
 - `public/admin.html`: admin panel

@@ -132,3 +132,33 @@ button.lvl { cursor: pointer; }
 .pu-list .pu-h { color: var(--text); font-weight: 800; margin-top: 8px; }
 .pu-list i { font-style: normal; }
 .lbl .f { max-width: 180px; white-space: normal; line-height: 1.2; }
+
+/* ---- odabir igre ---- */
+.mode-title { font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; font-size: 13px; }
+.modes { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.mode { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 8px 6px; border-radius: 12px;
+  background: var(--bg); border: 2px solid var(--line); color: var(--text); font: inherit; cursor: default; }
+button.mode { cursor: pointer; }
+button.mode:hover { border-color: var(--muted); }
+.mode .mi { font-size: 24px; line-height: 1; }
+.mode b { font-size: 13px; }
+.mode small { font-size: 11px; color: var(--muted); line-height: 1.2; }
+.mode.sel { border-color: var(--accent2); box-shadow: 0 0 0 2px var(--accent2) inset; }
+.mode.dim { opacity: .4; }
+.mode-how { margin: 0; min-height: 1.2em; }
+.hud { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); font-weight: 800; font-size: 18px; pointer-events: none;
+  text-shadow: 0 2px 6px #000; background: #14102acc; padding: 6px 14px; border-radius: 12px; white-space: nowrap; }
+.hud:empty { display: none; }
+.bomb-timer { position: absolute; transform: translate(-50%, -100%); font-size: 22px; font-weight: 900; text-shadow: 0 2px 6px #000; pointer-events: none; }
+@media (max-width: 500px) { .card { padding: 16px; } .modes { grid-template-columns: repeat(3, 1fr); } .mode small { display: none; } }
+
+/* ---- uska širina (mobitel): ništa ne smije izaći preko ruba ---- */
+.slots li, .slots .name, .mode, .card > * { min-width: 0; }
+.slots li { gap: 8px; }
+@media (max-width: 500px) {
+  .slots .tag { display: none; }
+  .slots li { padding: 10px; }
+  .slots img { width: 36px; height: 36px; }
+  .slots .lvl { padding: 4px 7px; }
+  .lobby-head { flex-wrap: wrap; gap: 8px; }
+}
