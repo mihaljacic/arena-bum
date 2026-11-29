@@ -93,3 +93,16 @@ form { display: flex; flex-direction: column; gap: 10px; margin: 0; }
 .lbl .l { font-size: 20px; color: #fff; }
 .lbl.out { opacity: .55; }
 .lbl.me .n::before { content: '★ '; }
+
+/* ---- težina botova ---- */
+.levels { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.seg { display: inline-flex; background: var(--bg); border: 2px solid var(--line); border-radius: 12px; padding: 3px; gap: 3px; }
+.seg button { background: none; border: none; color: var(--muted); font: inherit; font-weight: 700; font-size: 14px; padding: 7px 12px; border-radius: 9px; cursor: pointer; }
+.seg button.on { background: var(--bg2); color: var(--text); box-shadow: 0 0 0 2px var(--line) inset; }
+.lvl { font-size: 12px; font-weight: 800; padding: 4px 9px; border-radius: 99px; border: 2px solid transparent; flex: 0 0 auto; font-family: inherit; }
+button.lvl { cursor: pointer; }
+.slots .lvl { font-size: 12px; border-style: solid; border-width: 2px; }
+.lvl-easy, .slots .lvl-easy { background: #1f3d2a; color: #8ef0a4; border-color: #2f6b42; }
+.lvl-medium, .slots .lvl-medium { background: #3d351a; color: #ffd86b; border-color: #6b5a24; }
+.lvl-hard, .slots .lvl-hard { background: #4a1d24; color: #ff8a8d; border-color: #7a2c35; }
+.slots .tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

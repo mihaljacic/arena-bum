@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { Server } = require('socket.io');
 const db = require('./db');
-const { Game } = require('./game');
+const { Game, BOT_LEVELS } = require('./game');
 const CHARS = require('./public/characters.json');
 
 const PORT = process.env.PORT || 3000;
@@ -54,7 +54,7 @@ function createRoom(isPublic) {
 function roomView(room) {
   return {
     code: room.code, public: room.public, hostId: room.hostId, state: room.state, results: room.results,
-    slots: room.slots.map(s => s && { id: s.id, nickname: s.nickname, bot: !!s.bot, char: s.char, online: !!s.socketId || s.bot }),
+    slots: room.slots.map(s => s && { id: s.id, nickname: s.nickname, bot: !!s.bot, level: s.level, char: s.char, online: !!s.socketId || s.bot }),
   };
 }
 
@@ -94,7 +94,7 @@ function leaveRoom(socket) {
       // tijekom igre bot preuzima
       room.slots[side].socketId = null;
       room.slots[side].left = true;
-      room.game.setBot(room.slots[side].id, true);
+      room.game.setBot(room.slots[side].id, true, 'medium');
     } else {
       room.slots[side] = null;
     }
@@ -110,7 +110,7 @@ function startGame(room) {
   if (n < 2) return 'Potrebna su barem 2 igrača (dodaj bota).';
   room.state = 'playing';
   room.results = null;
-  room.game = new Game(room.slots.map(s => s && { id: s.id, nickname: s.nickname, bot: !!s.bot }), g => endGame(room, g));
+  room.game = new Game(room.slots.map(s => s && { id: s.id, nickname: s.nickname, bot: !!s.bot, level: s.level }), g => endGame(room, g));
   broadcastRoom(room);
   return null;
 }
@@ -205,12 +205,19 @@ io.on('connection', socket => {
     return room && room.hostId === me.clientId && room.state === 'lobby' ? room : null;
   }
 
-  socket.on('addBot', () => {
+  socket.on('addBot', msg => {
     const room = hostRoom(); if (!room) return;
     const side = room.slots.findIndex(s => !s); if (side < 0) return;
+    const level = BOT_LEVELS[msg && msg.level] ? msg.level : 'medium';
     const char = pickChar(room, -1);
-    room.slots[side] = { id: 'bot-' + crypto.randomUUID(), nickname: 'Bot ' + CHARS[char].name, bot: true, isBot: true, char };
+    room.slots[side] = { id: 'bot-' + crypto.randomUUID(), nickname: 'Bot ' + CHARS[char].name, bot: true, isBot: true, char, level };
     broadcastRoom(room);
+  });
+
+  socket.on('setBotLevel', msg => {
+    const room = hostRoom(); if (!room || !msg) return;
+    const s = room.slots[Number(msg.side)];
+    if (s && s.bot && BOT_LEVELS[msg.level]) { s.level = msg.level; broadcastRoom(room); }
   });
 
   socket.on('removeBot', msg => {

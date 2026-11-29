@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { buildCharacter, animateCharacter, renderThumbnails } from './chars3d.js';
 
-const SIZE = 600, CORNER = 70, PADDLE_LEN = 96, PADDLE_DEPTH = 22, BALL_R = 10, PADDLE_SPEED = 560;
+const SIZE = 600, CORNER = 70, PADDLE_LEN = 96, PADDLE_DEPTH = 22, BALL_R = 10, PADDLE_SPEED = 760;
 const MIN_POS = CORNER + PADDLE_LEN / 2, MAX_POS = SIZE - CORNER - PADDLE_LEN / 2;
 const COLORS = ['#ff5a5f', '#3ec1ff', '#ffd23f', '#6ee36e'];
 const SIDE_NAMES = ['dolje', 'lijevo', 'gore', 'desno'];
@@ -9,6 +9,8 @@ const SIGN = [1, 1, -1, -1];                                  // smjer "desno na
 const CAM_ANGLE = [0, -Math.PI / 2, Math.PI, Math.PI / 2];    // kamera iza moje strane
 const U = 50;                                                 // 50 jedinica igre = 1 jedinica 3D
 const W = v => (v - SIZE / 2) / U;
+const LEVELS = ['easy', 'medium', 'hard'];
+const LEVEL_NAMES = { easy: 'Lagan', medium: 'Srednji', hard: 'Težak' };
 
 const $ = id => document.getElementById(id);
 const screens = ['scr-nick', 'scr-menu', 'scr-lobby', 'scr-game'];
@@ -107,7 +109,11 @@ async function loadBoard() {
 
 // ---------- Soba ----------
 $('btn-leave').onclick = () => { socket.emit('leaveRoom'); room = null; show('scr-menu'); loadBoard(); };
-$('btn-addbot').onclick = () => socket.emit('addBot');
+let botLevel = LEVELS.includes(store.get('ab_botlevel')) ? store.get('ab_botlevel') : 'medium';
+function updateLevelButtons() { document.querySelectorAll('#bot-levels [data-lv]').forEach(b => b.classList.toggle('on', b.dataset.lv === botLevel)); }
+document.querySelectorAll('#bot-levels [data-lv]').forEach(b => b.onclick = () => { botLevel = b.dataset.lv; store.set('ab_botlevel', botLevel); updateLevelButtons(); });
+updateLevelButtons();
+$('btn-addbot').onclick = () => socket.emit('addBot', { level: botLevel });
 $('btn-start').onclick = () => socket.emit('start', null, r => { $('lobby-err').textContent = r.error || ''; });
 $('btn-copy').onclick = async () => {
   const url = location.origin + location.pathname + '?room=' + room.code;
@@ -146,17 +152,29 @@ function renderLobby() {
     if (s) {
       const img = document.createElement('img'); img.src = thumbs[s.char] || ''; img.title = charLabel(s.char); li.append(img);
       name.textContent = s.nickname + (s.id === clientId ? ' (ti)' : '') + (s.id === r.hostId ? ' 👑' : '');
-      tag.textContent = (s.bot ? 'bot · ' : '') + CHARS[s.char].name;
+      tag.textContent = CHARS[s.char].name;
     } else name.innerHTML = '<span class="empty">prazno mjesto</span>';
     li.append(name, tag);
+    if (s && s.bot) {
+      // oznaka težine; domaćin je mijenja klikom
+      const lv = document.createElement(isHost ? 'button' : 'span');
+      lv.className = 'lvl lvl-' + (s.level || 'medium');
+      lv.textContent = LEVEL_NAMES[s.level || 'medium'];
+      if (isHost) {
+        lv.title = 'Klikni za promjenu težine';
+        lv.onclick = () => socket.emit('setBotLevel', { side: i, level: LEVELS[(LEVELS.indexOf(s.level || 'medium') + 1) % 3] });
+      }
+      li.appendChild(lv);
+    }
     if (s && s.bot && isHost) {
-      const b = document.createElement('button'); b.textContent = '✕'; b.title = 'Makni bota';
+      const b = document.createElement('button'); b.className = 'x'; b.textContent = '✕'; b.title = 'Makni bota';
       b.onclick = () => socket.emit('removeBot', { side: i }); li.appendChild(b);
     }
     ul.appendChild(li);
   });
   const n = r.slots.filter(Boolean).length;
   $('btn-addbot').style.display = isHost ? '' : 'none';
+  $('bot-levels').style.display = isHost && n < 4 ? '' : 'none';
   $('btn-start').style.display = isHost ? '' : 'none';
   $('btn-addbot').disabled = n >= 4;
   $('btn-start').disabled = n < 2;
@@ -319,14 +337,14 @@ function burst(pos, color, n, up = 3) {
 }
 
 // ---------- Igra ----------
-let snaps = [], running = false, localPos = SIZE / 2, keys = { l: 0, r: 0 }, sentDir = 0, target = null, lastTargetSent = 0;
+let snaps = [], running = false, localPos = SIZE / 2, keys = { l: 0, r: 0 }, sentDir = 0, target = null, sentTarget = null, lastTargetSent = 0;
 let shake = 0, last = performance.now();
 
 function startGameView() {
   clearTimeout(endTimer);
   $('picker').classList.add('hidden');
   if (!initScene()) return;
-  snaps = []; localPos = SIZE / 2; target = null; sentDir = 0;
+  snaps = []; localPos = SIZE / 2; target = null; sentTarget = null; sentDir = 0;
   for (const p of particles) scene.remove(p); particles.length = 0;
   show('scr-game');
   setupSides(); resize();
@@ -378,7 +396,7 @@ function getState(now) {
 // ---------- Kontrole ----------
 function sendDir() {
   const d = (keys.r - keys.l) * (mySide >= 0 ? SIGN[mySide] : 1);
-  if (d !== sentDir) { sentDir = d; target = null; socket.emit('input', { dir: d }); }
+  if (d !== sentDir) { sentDir = d; target = null; sentTarget = null; socket.emit('input', { dir: d }); }
 }
 window.addEventListener('keydown', e => {
   if ($('scr-game').classList.contains('hidden')) return;
@@ -409,35 +427,43 @@ const stage = $('stage');
 stage.addEventListener('pointerdown', e => { dragging = true; stage.setPointerCapture(e.pointerId); moveTo(e); });
 stage.addEventListener('pointermove', e => { if (dragging || e.pointerType === 'mouse') moveTo(e); });
 stage.addEventListener('pointerup', () => { dragging = false; });
+// Pokret miša samo zapamti cilj; šalje se jednom po frameu (uvijek zadnji položaj, ništa se ne gubi)
 function moveTo(e) {
   const a = pointerToAlong(e); if (a == null) return;
   target = a; sentDir = 0;
-  const now = performance.now();
-  if (now - lastTargetSent > 30) { lastTargetSent = now; socket.emit('input', { target: a }); }
+}
+function flushTarget(now) {
+  if (target == null || target === sentTarget || now - lastTargetSent < 16) return;
+  sentTarget = target; lastTargetSent = now;
+  socket.emit('input', { target: Math.round(target * 10) / 10 });
 }
 
 // ---------- Petlja crtanja ----------
 const tmpV = new THREE.Vector3();
 function frame(now) {
   if (!running) return;
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const realDt = Math.min(0.25, (now - last) / 1000); last = now;
+  flushTarget(now);
   const st = getState(now);
-  if (st) update(st, dt, now);
+  if (st) update(st, Math.min(0.05, realDt), now, realDt);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 
-function update(st, dt, now) {
+function update(st, dt, now, realDt = dt) {
   // predviđanje vlastitog reketa
   const me = mySide >= 0 ? st.players[mySide] : null;
   if (me && me.alive && st.cd === 0) {
-    if (target != null) { const d = target - localPos; localPos += Math.sign(d) * Math.min(Math.abs(d), PADDLE_SPEED * dt); }
-    else localPos += sentDir * PADDLE_SPEED * dt;
+    // predviđanje koristi stvarno proteklo vrijeme, da prikaz ne zaostaje na sporijim uređajima
+    if (target != null) { const d = target - localPos; localPos += Math.sign(d) * Math.min(Math.abs(d), PADDLE_SPEED * realDt); }
+    else localPos += sentDir * PADDLE_SPEED * realDt;
     localPos = Math.max(MIN_POS, Math.min(MAX_POS, localPos));
+    // ispravak prema poslužitelju kad reket miruje (stigao do cilja ili nema tipki)
     if (st.serverMe != null) {
       const diff = st.serverMe - localPos;
-      if (Math.abs(diff) > 80) localPos = st.serverMe;
-      else if (target == null && sentDir === 0) localPos += diff * 0.1;
+      const settled = target != null ? Math.abs(target - localPos) < 1 : sentDir === 0;
+      if (Math.abs(diff) > 140) localPos = st.serverMe;
+      else if (settled) localPos += diff * Math.min(1, dt * 8);
     }
   } else if (st.serverMe != null) localPos = st.serverMe;
 

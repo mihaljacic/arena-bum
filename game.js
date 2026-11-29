@@ -4,7 +4,14 @@ const SIZE = 600;
 const CORNER = 70;            // kutni blokovi
 const PADDLE_LEN = 96;
 const PADDLE_DEPTH = 22;      // udaljenost reketa od ruba
-const PADDLE_SPEED = 560;     // px/s
+const PADDLE_SPEED = 760;     // px/s
+
+// Težina botova: reakcija (s), greška ciljanja (px), brzina reketa, šansa za udarac, koliko unaprijed gleda (s)
+const BOT_LEVELS = {
+  easy:   { react: [0.3, 0.5],   err: 75,  speed: 0.75, smash: 0,    horizon: 1.6 },
+  medium: { react: [0.22, 0.45], err: 65,  speed: 0.8,  smash: 0.08, horizon: 3 },
+  hard:   { react: [0.06, 0.12], err: 16,  speed: 1.0,  smash: 0.35, horizon: 9 },
+};
 const BALL_R = 10;
 const START_LIVES = 10;
 const SMASH_WINDOW = 250;     // ms
@@ -20,7 +27,7 @@ class Game {
     this.players = slots.map((s, side) => s && {
       ...s, side, color: COLORS[side], pos: SIZE / 2, dir: 0, target: null,
       lives: START_LIVES, alive: true, place: 0,
-      smashAt: -1e9, smashReady: 0, botErr: 0, botTimer: 0,
+      level: BOT_LEVELS[s.level] ? s.level : 'medium', smashAt: -1e9, smashReady: 0, botErr: 0, botTimer: 0,
     });
     this.balls = [];
     this.time = 0;
@@ -45,9 +52,9 @@ class Game {
     }
   }
 
-  setBot(id, bot) {
+  setBot(id, bot, level = 'medium') {
     const p = this.players.find(p => p && p.id === id);
-    if (p) p.bot = bot;
+    if (p) { p.bot = bot; p.level = level; }
   }
 
   now() { return this.time * 1000; }
@@ -71,13 +78,18 @@ class Game {
 
     for (const p of this.players) {
       if (!p || !p.alive) continue;
-      if (p.bot) this.botThink(p, dt);
-      let v = p.dir;
-      if (p.target != null) {
-        const d = p.target - p.pos;
-        v = Math.abs(d) < 3 ? 0 : Math.sign(d) * Math.min(1, Math.abs(d) / 25);
+      if (p.bot) {
+        this.botThink(p, dt);
+        if (p.smashPlan != null && this.time >= p.smashPlan) { p.smashPlan = null; this.input(p.id, { smash: true }); }
       }
-      p.pos = Math.max(MIN_POS, Math.min(MAX_POS, p.pos + v * PADDLE_SPEED * dt));
+      const maxStep = PADDLE_SPEED * (p.bot ? BOT_LEVELS[p.level].speed : 1) * dt;
+      let move = p.dir * maxStep;
+      if (p.target != null) {
+        // ravno prema cilju punom brzinom, bez usporavanja (isto kao predviđanje u pregledniku)
+        const d = p.target - p.pos;
+        move = Math.sign(d) * Math.min(Math.abs(d), maxStep);
+      }
+      p.pos = Math.max(MIN_POS, Math.min(MAX_POS, p.pos + move));
     }
 
     if (this.balls.length < this.maxBalls() && Math.random() < dt * 0.8) this.spawnBall();
@@ -158,8 +170,11 @@ class Game {
   }
 
   botThink(p, dt) {
+    const L = BOT_LEVELS[p.level];
     p.botTimer -= dt;
-    if (p.botTimer <= 0) { p.botTimer = 0.25 + Math.random() * 0.3; p.botErr = (Math.random() - 0.5) * 70; }
+    if (p.botTimer > 0) return;               // bot "razmišlja" samo svakih nekoliko trenutaka
+    p.botTimer = L.react[0] + Math.random() * (L.react[1] - L.react[0]);
+    p.botErr = (Math.random() - 0.5) * 2 * L.err;
     let best = null, bestT = Infinity;
     for (const b of this.balls) {
       if (b.delay > 0) continue;
@@ -168,7 +183,7 @@ class Game {
       if (p.side === 2 && b.vy < 0) { t = (b.y - PADDLE_DEPTH) / -b.vy; along = b.x + b.vx * t; }
       if (p.side === 1 && b.vx < 0) { t = (b.x - PADDLE_DEPTH) / -b.vx; along = b.y + b.vy * t; }
       if (p.side === 3 && b.vx > 0) { t = (SIZE - PADDLE_DEPTH - b.x) / b.vx; along = b.y + b.vy * t; }
-      if (t != null && t >= 0 && t < bestT) {
+      if (t != null && t >= 0 && t < L.horizon && t < bestT) {
         // zrcaljenje od zidova
         along = ((along % (2 * SIZE)) + 2 * SIZE) % (2 * SIZE);
         if (along > SIZE) along = 2 * SIZE - along;
@@ -176,7 +191,9 @@ class Game {
       }
     }
     p.target = best != null ? best + p.botErr : SIZE / 2;
-    if (best != null && bestT < 0.12 && Math.random() < 0.08) this.input(p.id, { smash: true });
+    if (best != null && bestT < 0.2 + L.react[1] && Math.random() < L.smash) {
+      p.smashPlan = this.time + Math.max(0, bestT - 0.1);   // udarac tik pred dolazak loptice
+    }
   }
 
   snapshot() {
@@ -192,4 +209,4 @@ class Game {
   }
 }
 
-module.exports = { Game, SIZE, CORNER, PADDLE_LEN, PADDLE_DEPTH, BALL_R, START_LIVES, PADDLE_SPEED, MIN_POS, MAX_POS, COLORS };
+module.exports = { Game, BOT_LEVELS, SIZE, CORNER, PADDLE_LEN, PADDLE_DEPTH, BALL_R, START_LIVES, PADDLE_SPEED, MIN_POS, MAX_POS, COLORS };
