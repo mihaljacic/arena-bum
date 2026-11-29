@@ -17,6 +17,7 @@ const FX_ICONS = [[FX.big, '📏'], [FX.small, '🔻'], [FX.shield, '🛡️'], 
 const SHIELD_THICK = 8, PU_R = 18;
 const PADDLE_THICK = 14, PADDLE_SAG = 12, PADDLE_BASE = PADDLE_DEPTH - PADDLE_SAG / 2;   // isto kao game.js
 const MAX_PARTICLES = 450;
+const KEY_SPEED = 1350, AIM_SPEED = 2600;   // brzina igračevog reketa: tipkovnica / miš i prst (isto kao game.js)
 let myLen = PADDLE_LEN, mySpeed = PADDLE_SPEED;
 const clampPos = (v, len) => Math.max(CORNER + len / 2, Math.min(SIZE - CORNER - len / 2, v));
 const COLORS = ['#ff5a5f', '#3ec1ff', '#ffd23f', '#6ee36e'];
@@ -534,9 +535,10 @@ stage.addEventListener('pointerup', () => { dragging = false; });
 function moveTo(e) {
   const a = pointerToAlong(e); if (a == null) return;
   target = a; sentDir = 0;
+  flushTarget(performance.now());   // pošalji odmah, bez čekanja na sljedeći frame
 }
 function flushTarget(now) {
-  if (target == null || target === sentTarget || now - lastTargetSent < 16) return;
+  if (target == null || target === sentTarget || now - lastTargetSent < 8) return;
   sentTarget = target; lastTargetSent = now;
   socket.emit('input', { target: Math.round(target * 10) / 10 });
 }
@@ -557,18 +559,18 @@ function update(st, dt, now, realDt = dt) {
   // predviđanje vlastitog reketa
   const me = mySide >= 0 ? st.players[mySide] : null;
   myLen = st.meLen;
-  mySpeed = PADDLE_SPEED * (st.meFx & FX.fast ? 1.4 : 1) * (st.meFx & FX.frozen ? 0.45 : 1);
+  mySpeed = (target != null ? AIM_SPEED : KEY_SPEED) * (st.meFx & FX.fast ? 1.4 : 1) * (st.meFx & FX.frozen ? 0.45 : 1);
   if (me && me.alive && st.cd === 0) {
     // predviđanje koristi stvarno proteklo vrijeme, da prikaz ne zaostaje na sporijim uređajima
     if (target != null) { target = clampPos(target, myLen); const d = target - localPos; localPos += Math.sign(d) * Math.min(Math.abs(d), mySpeed * realDt); }
     else localPos += sentDir * mySpeed * realDt;
     localPos = clampPos(localPos, myLen);
-    // ispravak prema poslužitelju kad reket miruje (stigao do cilja ili nema tipki)
+    // Ispravak prema poslužitelju samo kad reket miruje. Dok se miče, poslužitelj kasni za mrežno kašnjenje,
+    // pa bi ispravak "vukao" reket unatrag i usporio reakciju.
     if (st.serverMe != null) {
       const diff = st.serverMe - localPos;
       const settled = target != null ? Math.abs(target - localPos) < 1 : sentDir === 0;
-      if (Math.abs(diff) > 140) localPos = st.serverMe;
-      else if (settled) localPos += diff * Math.min(1, dt * 8);
+      if (settled) localPos += Math.abs(diff) > 140 ? diff : diff * Math.min(1, dt * 10);
     }
   } else if (st.serverMe != null) localPos = st.serverMe;
 
@@ -592,7 +594,7 @@ function update(st, dt, now, realDt = dt) {
     if (o.char) {
       const cp = sidePoint3(s, pos, -0.75 * U);
       if (!o.char.userData.out) o.char.position.set(cp.x, 0, cp.z);
-      const v = (pos - o.lastPos) / Math.max(dt, 0.001) / PADDLE_SPEED * SIGN[s];
+      const v = Math.max(-1.5, Math.min(1.5, (pos - o.lastPos) / Math.max(dt, 0.001) / PADDLE_SPEED)) * SIGN[s];
       o.vel += (v - o.vel) * Math.min(1, dt * 12); o.lastPos = pos;
       animateCharacter(o.char, dt, o.vel);
     }

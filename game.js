@@ -10,7 +10,10 @@ const PADDLE_BASE = PADDLE_DEPTH - PADDLE_SAG / 2;   // dubina krajeva luka (sre
 const MIN_OUT = 0.42;         // nakon udarca loptica ide u arenu pod barem ~25° (nikad uz sam gol)
 const WALL_THICK = 15;        // zid na strani igrača koji je ispao
 const SHIELD_THICK = 8;       // štit (power-up) na rubu
-const PADDLE_SPEED = 760;     // px/s
+const PADDLE_SPEED = 760;     // px/s, osnovna brzina botova (težina je množi)
+const KEY_SPEED = 1350;       // px/s, igrač s tipkovnicom (cijela strana za ~0,35 s)
+const AIM_SPEED = 2600;       // px/s, igrač mišem ili prstom: reket gotovo trenutno prati pokazivač
+const MAX_TRANSFER = 600;     // najviše toliko brzine reketa prenese se na lopticu (px/s)
 const BALL_R = 10;
 const MAX_SPEED = 900;
 const MIN_AXIS = 0.25;        // svaka komponenta brzine barem 25 % (da loptica ne zapne paralelno sa zidom)
@@ -18,7 +21,7 @@ const START_LIVES = 100;
 const MAX_LIVES = 120;
 const MAX_BALLS = 18;
 const SMASH_WINDOW = 250;     // ms
-const SMASH_COOLDOWN = 1500;  // ms
+const SMASH_COOLDOWN = 1000;  // ms
 
 // Težina botova: reakcija (s), greška ciljanja (px), brzina reketa, šansa za udarac, koliko unaprijed gleda (s)
 const BOT_LEVELS = {
@@ -125,7 +128,10 @@ class Game {
   now() { return this.time * 1000; }
   has(p, fx) { return (p.fx[fx] || 0) > this.time; }
   paddleLen(p) { return PADDLE_LEN * (this.has(p, 'big') ? 1.5 : 1) * (this.has(p, 'small') ? 0.6 : 1); }
-  paddleSpeed(p) { return PADDLE_SPEED * (p.bot ? BOT_LEVELS[p.level].speed : 1) * (this.has(p, 'fast') ? 1.4 : 1) * (this.has(p, 'frozen') ? 0.45 : 1); }
+  paddleSpeed(p) {
+    const base = p.bot ? PADDLE_SPEED * BOT_LEVELS[p.level].speed : p.target != null ? AIM_SPEED : KEY_SPEED;
+    return base * (this.has(p, 'fast') ? 1.4 : 1) * (this.has(p, 'frozen') ? 0.45 : 1);
+  }
 
   input(id, msg) {
     const p = this.players.find(p => p && p.id === id);
@@ -176,40 +182,48 @@ class Game {
     if (this.countdown > 0) { this.countdown -= dt; return; }
     this.time += dt;
 
-    // reketi
+    // botovi razmišljaju jednom po ticku
+    const movers = [];
     for (const p of this.players) {
       if (!p || !p.alive) continue;
       if (p.bot) {
         this.botThink(p, dt);
         if (p.smashPlan != null && this.time >= p.smashPlan) { p.smashPlan = null; this.input(p.id, { smash: true }); }
       }
-      const maxStep = this.paddleSpeed(p) * dt;
-      let move = p.dir * maxStep;
-      if (p.target != null) {
-        const d = p.target - p.pos;
-        move = Math.sign(d) * Math.min(Math.abs(d), maxStep);
-      }
-      const half = this.paddleLen(p) / 2;
-      const before = p.pos;
-      p.pos = Math.max(CORNER + half, Math.min(SIZE - CORNER - half, p.pos + move));
-      p.vel = (p.pos - before) / dt;
+      movers.push(p);
     }
 
     if (this.balls.length < this.maxBalls() && Math.random() < dt * 3) this.spawnBall();
     this.updatePowerups(dt);
 
-    // loptice: više podkoraka kad su brze, da ne prođu kroz reket
-    for (const b of [...this.balls]) {
-      if (b.delay > 0) { b.delay -= dt; continue; }
-      const sub = Math.max(2, Math.ceil(Math.hypot(b.vx, b.vy) * dt / 4));
-      for (let i = 0; i < sub; i++) {
-        b.x += b.vx * dt / sub;
-        b.y += b.vy * dt / sub;
-        if (this.collide(b)) break;
+    const active = [];
+    for (const b of this.balls) { if (b.delay > 0) b.delay -= dt; else active.push(b); }
+
+    // Reketi i loptice miču se zajedno u malim podkoracima (najviše ~4 px loptica, ~12 px reket),
+    // tako da ni brz zamah reketa ni brza loptica ne mogu "preskočiti" jedno drugo.
+    let fastest = 0;
+    for (const b of active) fastest = Math.max(fastest, Math.hypot(b.vx, b.vy) / 4);
+    for (const p of movers) fastest = Math.max(fastest, this.paddleSpeed(p) / 12);
+    const sub = Math.max(2, Math.ceil(fastest * dt));
+    const h = dt / sub;
+    for (const p of movers) p.vel = 0;
+    for (let i = 0; i < sub; i++) {
+      for (const p of movers) {
+        const maxStep = this.paddleSpeed(p) * h;
+        let move = p.dir * maxStep;
+        if (p.target != null) { const d = p.target - p.pos; move = Math.sign(d) * Math.min(Math.abs(d), maxStep); }
+        const half = this.paddleLen(p) / 2, before = p.pos;
+        p.pos = Math.max(CORNER + half, Math.min(SIZE - CORNER - half, p.pos + move));
+        p.vel = (p.pos - before) / h;
       }
-      if (b.hot > 0) b.hot -= dt;
-      if (this.over) return;
+      for (const b of active) {
+        if (b.gone) continue;
+        b.x += b.vx * h; b.y += b.vy * h;
+        if (this.collide(b)) b.gone = true;
+        if (this.over) return;
+      }
     }
+    for (const b of active) if (b.hot > 0) b.hot -= dt;
     this.ballBall();
   }
 
@@ -264,7 +278,7 @@ class Game {
     const nx = c.nu * axis[0] + c.nw * inward[0], ny = c.nu * axis[1] + c.nw * inward[1];
     b.x += nx * c.depth; b.y += ny * c.depth;
     // brzina relativno prema reketu koji se miče
-    const pv = p.vel || 0, pvx = axis[0] * pv, pvy = axis[1] * pv;
+    const pv = Math.max(-MAX_TRANSFER, Math.min(MAX_TRANSFER, p.vel || 0)), pvx = axis[0] * pv, pvy = axis[1] * pv;
     const rx = b.vx - pvx, ry = b.vy - pvy, vn = rx * nx + ry * ny;
     if (!c.front) {
       // stražnja strana reketa (loptica je već iza njega): obično odbijanje
@@ -433,4 +447,4 @@ class Game {
   }
 }
 
-module.exports = { Game, BOT_LEVELS, POWERUPS, SIZE, CORNER, PADDLE_LEN, PADDLE_DEPTH, PADDLE_THICK, PADDLE_SAG, PADDLE_BASE, arcOf, BALL_R, START_LIVES, PADDLE_SPEED, COLORS };
+module.exports = { Game, BOT_LEVELS, POWERUPS, SIZE, CORNER, PADDLE_LEN, PADDLE_DEPTH, PADDLE_THICK, PADDLE_SAG, PADDLE_BASE, arcOf, BALL_R, START_LIVES, PADDLE_SPEED, KEY_SPEED, AIM_SPEED, COLORS };
