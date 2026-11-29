@@ -116,3 +116,15 @@ button.lvl { cursor: pointer; }
 @keyframes pop { 0% { transform: translateX(-50%) scale(.6); opacity: 0; } 70% { transform: translateX(-50%) scale(1.08); opacity: 1; } 100% { transform: translateX(-50%) scale(1); } }
 .pu-list { margin: 0; padding-left: 4px; list-style: none; color: var(--muted); font-size: 14px; display: grid; gap: 4px; }
 @media (max-width: 500px) { .banner { font-size: 17px; padding: 8px 14px; } }
+
+/* ---- novi power-upovi ---- */
+.dark { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 75%, transparent 0, transparent 14%, #000000f2 38%);
+  animation: darkin .4s ease-out; }
+@keyframes darkin { from { opacity: 0; } to { opacity: 1; } }
+.gfxbar { position: absolute; top: 12px; left: 12px; font-size: 24px; pointer-events: none; letter-spacing: 6px;
+  text-shadow: 0 2px 8px #000; }
+.gfxbar:empty { display: none; }
+.pu-list { max-height: 300px; overflow: auto; }
+.pu-list .pu-h { color: var(--text); font-weight: 800; margin-top: 8px; }
+.pu-list i { font-style: normal; }
+.lbl .f { max-width: 180px; white-space: normal; line-height: 1.2; }

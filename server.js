@@ -241,6 +241,7 @@ io.on('connection', socket => {
     if (Number.isFinite(msg.dir)) clean.dir = msg.dir;
     if (Number.isFinite(msg.target)) clean.target = msg.target;
     if (msg.smash === true) clean.smash = true;
+    if (Number.isInteger(msg.q) && msg.q >= 0) clean.q = msg.q;
     room.game.input(me.clientId, clean);
   });
 
@@ -248,16 +249,23 @@ io.on('connection', socket => {
 });
 
 // ---------- Petlja igre ----------
+// Fiksni korak od 1/60 s, ali broj koraka ovisi o stvarno proteklom vremenu:
+// ako tajmer zakasni (spor poslužitelj), igra nadoknadi korake umjesto da uspori i trza.
 const TICK = 1 / 60;
-let tick = 0;
+let lastLoop = performance.now(), acc = 0;
 setInterval(() => {
-  tick++;
+  const now = performance.now();
+  acc = Math.min(acc + (now - lastLoop) / 1000, TICK * 5);   // najviše 5 koraka odjednom
+  lastLoop = now;
+  let steps = 0;
+  while (acc >= TICK) { acc -= TICK; steps++; }
+  if (!steps) return;
   for (const room of rooms.values()) {
     if (room.state !== 'playing' || !room.game) continue;
-    room.game.step(TICK);
-    io.to('room:' + room.code).volatile.emit('state', room.game.snapshot());   // svaki tick (60/s) za precizne odbijanja
+    for (let i = 0; i < steps; i++) room.game.step(TICK);
+    io.to('room:' + room.code).volatile.emit('state', room.game.snapshot());
   }
-}, 1000 / 60);
+}, 1000 / 120);
 
 // ---------- Javni API ----------
 app.get('/api/leaderboard', (req, res) => {

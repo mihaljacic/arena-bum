@@ -44,16 +44,8 @@
       <p>Svaki igrač ima 100 života i brani jednu stranu arene od hrpe loptica. Kad loptica prođe kroz tvoju stranu, gubiš život. Kad ostaneš bez života, tvoja strana postaje zid.</p>
       <p><b>Računalo:</b> strelice ili A/D za kretanje, razmaknica za udarac.<br><b>Mobitel:</b> povlači prstom po ekranu, gumb <b>BUM</b> za udarac.</p>
       <p>Udarac pogođen točno u trenutku kad loptica dođe do reketa ubrzava je i čini je opasnom za protivnike.</p>
-      <p><b>Power-upovi</b> se povremeno pojave u areni. Loptica poprimi boju igrača koji ju je zadnji udario, a power-up koji ta loptica pogodi ide tom igraču:</p>
-      <ul class="pu-list">
-        <li>📏 <b>Veliki reket</b>: tvoj reket je 50 % duži (8 s)</li>
-        <li>🔻 <b>Mali protivnici</b>: reketi protivnika se smanje (6 s)</li>
-        <li>🛡️ <b>Štit</b>: zid preko tvog gola (6 s)</li>
-        <li>❤️ <b>+5 života</b></li>
-        <li>✨ <b>Dodatne loptice</b>: četiri nove loptice lete prema protivnicima</li>
-        <li>❄️ <b>Zamrzavanje</b>: protivnici su upola sporiji (4 s)</li>
-        <li>⚡ <b>Brzi reket</b>: tvoj reket je brži (8 s)</li>
-      </ul>
+      <p><b>37 power-upova</b> povremeno se pojavi u areni. Loptica poprimi boju igrača koji ju je zadnji udario, a power-up koji ta loptica pogodi ide tom igraču:</p>
+      <ul class="pu-list" id="pu-list"></ul>
     </details>
   </section>
 
@@ -88,6 +80,8 @@
     <div id="labels"></div>
     <div id="overlay" class="overlay hidden"></div>
     <div id="banner" class="banner hidden"></div>
+    <div id="dark" class="dark hidden"></div>
+    <div id="gfx" class="gfxbar"></div>
     <button id="btn-smash" class="smash">BUM</button>
     <button id="btn-quit" class="quit" title="Izađi">✕</button>
   </section>

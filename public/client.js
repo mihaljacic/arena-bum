@@ -1,23 +1,22 @@
 import * as THREE from 'three';
 import { buildCharacter, animateCharacter, renderThumbnails } from './chars3d.js';
+import { PU, FX, GFX, FX_LIST, GFX_LIST, FX_ICON, GFX_ICON } from './powerups.js';
 
 const SIZE = 600, CORNER = 70, PADDLE_LEN = 96, PADDLE_DEPTH = 22, BALL_R = 10, PADDLE_SPEED = 760;
-// Power-upovi: ikona, boja i naziv (moraju odgovarati game.js na poslužitelju)
-const PU = {
-  big:    { icon: '📏', color: '#3ec1ff', name: 'Veliki reket' },
-  shrink: { icon: '🔻', color: '#ff7aa8', name: 'Mali protivnici' },
-  shield: { icon: '🛡️', color: '#6ee36e', name: 'Štit' },
-  heart:  { icon: '❤️', color: '#ff5a5f', name: '+5 života' },
-  multi:  { icon: '✨', color: '#ffd23f', name: 'Dodatne loptice' },
-  freeze: { icon: '❄️', color: '#a8e8ff', name: 'Zamrzavanje' },
-  speed:  { icon: '⚡', color: '#ffb347', name: 'Brzi reket' },
-};
-const FX = { big: 1, small: 2, shield: 4, frozen: 8, fast: 16 };
-const FX_ICONS = [[FX.big, '📏'], [FX.small, '🔻'], [FX.shield, '🛡️'], [FX.frozen, '❄️'], [FX.fast, '⚡']];
 const SHIELD_THICK = 8, PU_R = 18;
 const PADDLE_THICK = 14, PADDLE_SAG = 12, PADDLE_BASE = PADDLE_DEPTH - PADDLE_SAG / 2;   // isto kao game.js
 const MAX_PARTICLES = 450;
 const KEY_SPEED = 1350, AIM_SPEED = 2600;   // brzina igračevog reketa: tipkovnica / miš i prst (isto kao game.js)
+const PILLAR_R = 16, BUMPER_R = 22;
+const INWARD = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+const INTERP_DELAY = 70;   // ms: prikaz kasni toliko za poslužiteljem, da neravnomjerni paketi ne trzaju
+// isto kao game.js
+function twinPos(pos, len) {
+  let m = SIZE - pos;
+  if (Math.abs(m - pos) < len + 6) m = pos + (pos <= SIZE / 2 ? 1 : -1) * (len + 6);
+  return Math.max(CORNER + len / 2, Math.min(SIZE - CORNER - len / 2, m));
+}
+const pillarAlong = [SIZE / 2 - 110, SIZE / 2 + 110], PILLAR_DEPTH = 78;
 let myLen = PADDLE_LEN, mySpeed = PADDLE_SPEED;
 const clampPos = (v, len) => Math.max(CORNER + len / 2, Math.min(SIZE - CORNER - len / 2, v));
 const COLORS = ['#ff5a5f', '#3ec1ff', '#ffd23f', '#6ee36e'];
@@ -222,7 +221,8 @@ function beep(freq, dur = 0.06, type = 'square', vol = 0.06) {
 let renderer, scene, camera, camBase = new THREE.Vector3(), camTarget = new THREE.Vector3();
 const sideObj = [];   // po strani: { paddle, goal, wall, char, label }
 const balls = [], particles = [];
-let ballGeo, partGeo, paddleGeo;
+let ballGeo, partGeo, paddleGeo, blackhole, aimCam;
+const bumperMeshes = [], windLines = [];
 
 function initScene() {
   if (renderer) return true;
@@ -279,7 +279,8 @@ function initScene() {
     const wall = new THREE.Mesh(new THREE.BoxGeometry(horiz ? goalLen : 0.3, 0.6, horiz ? 0.3 : goalLen), new THREE.MeshStandardMaterial({ color: '#6b5fa8', roughness: 0.7 }));
     const wp = sidePoint3(s, SIZE / 2, 0.15 * U); wall.position.set(wp.x, 0.3, wp.z); wall.castShadow = wall.receiveShadow = true; scene.add(wall);
 
-    const paddle = new THREE.Mesh(paddleGeo || (paddleGeo = paddleGeometry()),
+    paddleGeo ||= paddleGeometry();
+    const paddle = new THREE.Mesh(paddleGeo,
       new THREE.MeshStandardMaterial({ color: COLORS[s], emissive: COLORS[s], emissiveIntensity: 0.35, roughness: 0.3 }));
     paddle.rotation.y = CAM_ANGLE[s];   // lokalni -z (prema areni) okrenut prema sredini
     paddle.castShadow = true; scene.add(paddle);
@@ -291,8 +292,37 @@ function initScene() {
     const shield = new THREE.Mesh(new THREE.BoxGeometry(horiz ? goalLen : SHIELD_THICK / U, 0.5, horiz ? SHIELD_THICK / U : goalLen),
       new THREE.MeshStandardMaterial({ color: '#6ee36e', emissive: '#6ee36e', emissiveIntensity: 0.8, transparent: true, opacity: 0.4 }));
     const shp = sidePoint3(s, SIZE / 2, SHIELD_THICK / 2); shield.position.set(shp.x, 0.25, shp.z); shield.visible = false; scene.add(shield);
-    sideObj[s] = { goal, wall, paddle, shield, label, char: null, charIdx: -1, lastPos: SIZE / 2, vel: 0 };
+    // drugi reket (power-up) i stupovi ispred gola
+    const twin = new THREE.Mesh(paddleGeo, paddle.material.clone());
+    twin.material.transparent = true; twin.material.opacity = 0.8;
+    twin.rotation.y = CAM_ANGLE[s]; twin.visible = false; twin.castShadow = true; scene.add(twin);
+    const pillars = pillarAlong.map(a => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(PILLAR_R / U, PILLAR_R / U * 1.15, 0.8, 20), new THREE.MeshStandardMaterial({ color: '#e9d8a6', roughness: 0.5 }));
+      const q = sidePoint3(s, a, PILLAR_DEPTH); m.position.set(q.x, 0.4, q.z); m.visible = false; m.castShadow = true; scene.add(m); return m;
+    });
+    sideObj[s] = { goal, wall, paddle, twin, pillars, shield, label, char: null, charIdx: -1, lastPos: SIZE / 2, vel: 0 };
   }
+
+  // crna rupa u sredini
+  blackhole = new THREE.Group();
+  const bhCore = new THREE.Mesh(new THREE.CircleGeometry(0.55, 40), new THREE.MeshBasicMaterial({ color: '#05010f' }));
+  bhCore.rotation.x = -Math.PI / 2; bhCore.position.y = 0.03; blackhole.add(bhCore);
+  for (let i = 0; i < 3; i++) {
+    const r = new THREE.Mesh(new THREE.TorusGeometry(0.7 + i * 0.35, 0.03, 6, 48), new THREE.MeshBasicMaterial({ color: '#9d4edd', transparent: true, opacity: 0.7 - i * 0.2 }));
+    r.rotation.x = Math.PI / 2; r.position.y = 0.04; blackhole.add(r);
+  }
+  blackhole.visible = false; scene.add(blackhole);
+  // odbojnici
+  for (let i = 0; i < 3; i++) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(BUMPER_R / U, BUMPER_R / U, 0.45, 28), new THREE.MeshStandardMaterial({ color: '#4361ee', emissive: '#4361ee', emissiveIntensity: 0.6, roughness: 0.3 }));
+    m.position.y = 0.22; m.visible = false; m.castShadow = true; scene.add(m); bumperMeshes.push(m);
+  }
+  // crte vjetra
+  for (let i = 0; i < 26; i++) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.02, 0.03), new THREE.MeshBasicMaterial({ color: '#e0fbfc', transparent: true, opacity: 0.5 }));
+    m.position.set((Math.random() - 0.5) * 12, 0.25 + Math.random() * 0.5, (Math.random() - 0.5) * 12); m.visible = false; scene.add(m); windLines.push(m);
+  }
+  aimCam = camera.clone();
 
   ballGeo = new THREE.SphereGeometry(BALL_R / U, 20, 14);
   partGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
@@ -338,6 +368,8 @@ function resize() {
   const shift = portrait ? 1.3 : 1.7;               // pomak pogleda prema mojoj strani
   camTarget.set(Math.sin(ang) * shift, 0, Math.cos(ang) * shift);
   camBase.set(camTarget.x + Math.sin(ang) * Math.cos(elev) * dist, Math.sin(elev) * dist, camTarget.z + Math.cos(ang) * Math.cos(elev) * dist);
+  // posebna, mirna kamera za pretvaranje položaja miša u položaj reketa (treslica pri golu ne pomiče reket)
+  aimCam.copy(camera); aimCam.position.copy(camBase); aimCam.lookAt(camTarget); aimCam.updateMatrixWorld();
 }
 
 function setupSides() {
@@ -429,23 +461,33 @@ function banner(text, color) {
 // ---------- Igra ----------
 let snaps = [], running = false, localPos = SIZE / 2, keys = { l: 0, r: 0 }, sentDir = 0, target = null, sentTarget = null, lastTargetSent = 0;
 let shake = 0, last = performance.now();
+let clockOffset = null;   // procjena: lokalno vrijeme dolaska − vrijeme igre na poslužitelju (ms)
+let inputSeq = 0;         // redni broj zadnje poslane naredbe za kretanje
 
 function startGameView() {
   clearTimeout(endTimer);
   $('picker').classList.add('hidden');
   if (!initScene()) return;
-  snaps = []; localPos = SIZE / 2; target = null; sentTarget = null; sentDir = 0;
+  snaps = []; clockOffset = null; inputSeq = 0; localPos = SIZE / 2; target = null; sentTarget = null; sentDir = 0;
   for (const p of particles) scene.remove(p); particles.length = 0;
   clearPowerups();
+  $('dark').classList.add('hidden');
   show('scr-game');
   setupSides(); resize();
   if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
 }
-function stopGameView() { running = false; $('overlay').classList.add('hidden'); }
+function stopGameView() { running = false; $('overlay').classList.add('hidden'); $('dark').classList.add('hidden'); }
 
 socket.on('state', s => {
-  snaps.push({ at: performance.now(), s });
-  if (snaps.length > 30) snaps.shift();
+  const at = performance.now(), ms = s.t * 1000;
+  // Sat poslužitelja: pamtimo najkraće kašnjenje i polako se prilagođavamo. Tijekom odbrojavanja vrijeme stoji, pa tada ne mjerimo.
+  if (s.cd === 0) {
+    const sample = at - ms;
+    if (clockOffset == null || sample < clockOffset) clockOffset = sample;
+    else clockOffset += (sample - clockOffset) * 0.01;
+  }
+  snaps.push({ at, ms, s });
+  if (snaps.length > 60) snaps.shift();
   for (const e of s.e) handleEvent(e);
 });
 
@@ -456,21 +498,26 @@ function handleEvent(e) {
   const o = sideObj[e.side] || sideObj[0];
   if (e.t === 'hit') { beep(520 + Math.random() * 80); if (o.char) o.char.userData.swing = 1; }
   if (e.t === 'wall') beep(260, 0.04, 'triangle', 0.04);
+  if (e.t === 'bumper') beep(820, 0.05, 'sine', 0.06);
   if (e.t === 'clack') beep(700, 0.03, 'triangle', 0.05);
   if (e.t === 'shield') { beep(400, 0.08, 'sine', 0.07); burst(o.shield.position, '#6ee36e', 10, 1.5); }
+  if (e.t === 'portal') { beep(300, 0.2, 'sine', 0.07); burst(o.goal.position.clone().setY(0.3), '#7b2ff7', 18, 3); burst(new THREE.Vector3(0, 0.3, 0), '#7b2ff7', 18, 3); }
+  if (e.t === 'poof') { burst(new THREE.Vector3(W(e.x), 0.25, W(e.y)), '#ffffff', 8, 2); beep(1200, 0.04, 'sine', 0.03); }
   if (e.t === 'pu-spawn') beep(980, 0.1, 'sine', 0.05);
   if (e.t === 'pu') {
-    const info = PU[e.type], who = room && room.slots[e.side] ? room.slots[e.side].nickname : '';
+    const info = PU[e.type], who = e.side === mySide ? 'Ti' : room && room.slots[e.side] ? room.slots[e.side].nickname : '';
+    const to = info.to === 'others' ? (e.side === mySide ? ' (protivnicima)' : ' (tebi!)') : info.to === 'global' ? ' (svima)' : '';
     beep(660, 0.08, 'sine', 0.08); setTimeout(() => beep(990, 0.12, 'sine', 0.08), 90);
     burst(charPos(e.side), info.color, 22, 4);
-    banner(`${info.icon} ${e.side === mySide ? 'Ti' : who}: ${info.name}`, info.color);
+    banner(`${info.icon} ${who}: ${info.name}${to}`, info.color);
   }
   if (e.t === 'smash') { beep(880, 0.12, 'sawtooth', 0.07); if (o.char) o.char.userData.swing = 1; burst(o.paddle.position, '#ffb347', 14, 2); }
-  if (e.t === 'goal') {
-    beep(140, 0.25, 'sawtooth', 0.08);
-    burst(o.goal.position.clone().setY(0.3), COLORS[e.side], 24);
+  if (e.t === 'goal' || e.t === 'boom') {
+    const boom = e.t === 'boom';
+    beep(boom ? 70 : 140, boom ? 0.5 : 0.25, 'sawtooth', boom ? 0.12 : 0.08);
+    burst(o.goal.position.clone().setY(0.3), boom ? '#ff7b00' : COLORS[e.side], boom ? 60 : 24, boom ? 6 : 3);
     if (o.char) o.char.userData.hurt = 1;
-    if (e.side === mySide) { shake = 0.35; navigator.vibrate && navigator.vibrate(80); }
+    if (e.side === mySide) { shake = boom ? 0.8 : 0.35; navigator.vibrate && navigator.vibrate(boom ? 200 : 80); }
   }
   if (e.t === 'out') {
     beep(90, 0.5, 'square', 0.08);
@@ -479,28 +526,42 @@ function handleEvent(e) {
   }
 }
 
+// Stanje za prikaz: interpolacija između dvije snimke prema VREMENU IGRE (ne prema vremenu dolaska paketa),
+// pa neravnomjerni paketi s interneta ne trzaju prikaz.
 function getState(now) {
   if (!snaps.length) return null;
-  const rt = now - 50;   // stanje stiže 60x u sekundi, pa je dovoljno kratko kašnjenje
-  let a = snaps[0], b = snaps[snaps.length - 1];
-  for (let i = snaps.length - 1; i > 0; i--) { if (snaps[i - 1].at <= rt) { a = snaps[i - 1]; b = snaps[i]; break; } }
-  const span = b.at - a.at;
-  const k = span > 0 ? Math.max(0, Math.min(1, (rt - a.at) / span)) : 1;
+  const latest = snaps[snaps.length - 1];
+  let a = latest, b = latest, k = 1;
+  if (clockOffset != null && latest.s.cd === 0) {
+    const rt = now - clockOffset - INTERP_DELAY;
+    for (let i = snaps.length - 1; i > 0; i--) {
+      if (snaps[i - 1].ms <= rt) { a = snaps[i - 1]; b = snaps[i]; break; }
+      a = snaps[i - 1]; b = snaps[i];
+    }
+    const span = b.ms - a.ms;
+    k = span > 0 ? Math.max(0, Math.min(1, (rt - a.ms) / span)) : 1;
+  }
   const amap = new Map(a.s.b.map(x => [x[0], x]));
-  const bl = b.s.b.map(x => { const p = amap.get(x[0]); return p ? [p[1] + (x[1] - p[1]) * k, p[2] + (x[2] - p[2]) * k, x[3], x[4], x[5]] : [x[1], x[2], x[3], x[4], x[5]]; });
+  const bl = b.s.b.map(x => { const p = amap.get(x[0]); const xx = p ? p[1] + (x[1] - p[1]) * k : x[1], yy = p ? p[2] + (x[2] - p[2]) * k : x[2]; return [xx, yy, x[3], x[4], x[5], x[6], x[7]]; });
   const players = b.s.p.map((p, i) => p && {
     pos: a.s.p[i] ? a.s.p[i][0] + (p[0] - a.s.p[i][0]) * k : p[0], lives: p[1], alive: !!p[2], cool: p[3],
     len: a.s.p[i] ? a.s.p[i][4] + (p[4] - a.s.p[i][4]) * k : p[4], fx: p[5] || 0,
   });
-  const latest = snaps[snaps.length - 1].s;
-  const lm = mySide >= 0 && latest.p[mySide];
-  return { balls: bl, players, pus: b.s.u || [], cd: latest.cd, over: latest.over, serverMe: lm ? lm[0] : null, meLen: lm ? lm[4] : PADDLE_LEN, meFx: lm ? lm[5] : 0 };
+  const lm = mySide >= 0 && latest.s.p[mySide];
+  const prev = snaps.length > 1 ? snaps[snaps.length - 2].s.p[mySide] : null;
+  return {
+    balls: bl, players, pus: b.s.u || [], cd: latest.s.cd, over: latest.s.over,
+    g: latest.s.g || 0, wind: latest.s.w ?? -1, bumpers: latest.s.k || [],
+    serverMe: lm ? lm[0] : null, serverStill: lm && prev ? Math.abs(lm[0] - prev[0]) < 0.5 : true,
+    serverAck: lm ? lm[6] || 0 : 0,
+    meLen: lm ? lm[4] : PADDLE_LEN, meFx: lm ? lm[5] : 0,
+  };
 }
 
 // ---------- Kontrole ----------
 function sendDir() {
   const d = (keys.r - keys.l) * (mySide >= 0 ? SIGN[mySide] : 1);
-  if (d !== sentDir) { sentDir = d; target = null; sentTarget = null; socket.emit('input', { dir: d }); }
+  if (d !== sentDir) { sentDir = d; target = null; sentTarget = null; socket.emit('input', { dir: d, q: ++inputSeq }); }
 }
 window.addEventListener('keydown', e => {
   if ($('scr-game').classList.contains('hidden')) return;
@@ -521,7 +582,7 @@ function pointerToAlong(e) {
   if (mySide < 0 || !renderer) return null;
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-  ray.setFromCamera(ndc, camera);
+  ray.setFromCamera(ndc, aimCam);   // mirna kamera: treslica ne mijenja kamo pokazuje miš
   if (!ray.ray.intersectPlane(floorPlane, hit)) return null;
   const gx = hit.x * U + SIZE / 2, gy = hit.z * U + SIZE / 2;
   return clampPos(mySide % 2 === 0 ? gx : gy, myLen);
@@ -531,16 +592,16 @@ const stage = $('stage');
 stage.addEventListener('pointerdown', e => { dragging = true; stage.setPointerCapture(e.pointerId); moveTo(e); });
 stage.addEventListener('pointermove', e => { if (dragging || e.pointerType === 'mouse') moveTo(e); });
 stage.addEventListener('pointerup', () => { dragging = false; });
-// Pokret miša samo zapamti cilj; šalje se jednom po frameu (uvijek zadnji položaj, ništa se ne gubi)
 function moveTo(e) {
   const a = pointerToAlong(e); if (a == null) return;
+  if (target != null && Math.abs(a - target) < 0.5) return;   // sitni drhtaj miša se ne šalje
   target = a; sentDir = 0;
-  flushTarget(performance.now());   // pošalji odmah, bez čekanja na sljedeći frame
+  flushTarget(performance.now());
 }
 function flushTarget(now) {
   if (target == null || target === sentTarget || now - lastTargetSent < 8) return;
   sentTarget = target; lastTargetSent = now;
-  socket.emit('input', { target: Math.round(target * 10) / 10 });
+  socket.emit('input', { target: Math.round(target * 10) / 10, q: ++inputSeq });
 }
 
 // ---------- Petlja crtanja ----------
@@ -555,40 +616,58 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-function update(st, dt, now, realDt = dt) {
-  // predviđanje vlastitog reketa
-  const me = mySide >= 0 ? st.players[mySide] : null;
+const has = (mask, f) => !!(mask & FX[f]);
+const ghas = (mask, f) => !!(mask & GFX[f]);
+
+function predictMyPaddle(st, me, dt, realDt) {
   myLen = st.meLen;
-  mySpeed = (target != null ? AIM_SPEED : KEY_SPEED) * (st.meFx & FX.fast ? 1.4 : 1) * (st.meFx & FX.frozen ? 0.45 : 1);
-  if (me && me.alive && st.cd === 0) {
-    // predviđanje koristi stvarno proteklo vrijeme, da prikaz ne zaostaje na sporijim uređajima
-    if (target != null) { target = clampPos(target, myLen); const d = target - localPos; localPos += Math.sign(d) * Math.min(Math.abs(d), mySpeed * realDt); }
-    else localPos += sentDir * mySpeed * realDt;
-    localPos = clampPos(localPos, myLen);
-    // Ispravak prema poslužitelju samo kad reket miruje. Dok se miče, poslužitelj kasni za mrežno kašnjenje,
-    // pa bi ispravak "vukao" reket unatrag i usporio reakciju.
-    if (st.serverMe != null) {
-      const diff = st.serverMe - localPos;
-      const settled = target != null ? Math.abs(target - localPos) < 1 : sentDir === 0;
-      if (settled) localPos += Math.abs(diff) > 140 ? diff : diff * Math.min(1, dt * 10);
-    }
-  } else if (st.serverMe != null) localPos = st.serverMe;
+  const fx = st.meFx;
+  if (!me || !me.alive || st.cd > 0 || st.serverMe == null) { if (st.serverMe != null) localPos = st.serverMe; return; }
+  // Kad reketom upravlja nešto drugo (ošamućenost, autopilot, teški reket), samo glatko pratimo poslužitelj.
+  if (has(fx, 'stun') || has(fx, 'autopilot') || has(fx, 'heavy')) {
+    localPos += (st.serverMe - localPos) * Math.min(1, realDt * 18);
+    return;
+  }
+  const inv = has(fx, 'invert');
+  mySpeed = (target != null ? AIM_SPEED : KEY_SPEED) * (has(fx, 'fast') ? 1.4 : 1) * (has(fx, 'frozen') ? 0.45 : 1);
+  let goal = null;
+  if (target != null) { target = clampPos(target, myLen); goal = clampPos(inv ? SIZE - target : target, myLen); }
+  if (goal != null) { const d = goal - localPos; localPos += Math.sign(d) * Math.min(Math.abs(d), mySpeed * realDt); }
+  else localPos += (inv ? -sentDir : sentDir) * mySpeed * realDt;
+  localPos = clampPos(localPos, myLen);
+  // Ispravak prema poslužitelju samo kad je poslužitelj obradio našu ZADNJU naredbu i kad oba reketa miruju.
+  // (Inače bi preglednik vjerovao starom položaju i vukao reket unatrag: to je bilo "divljanje" miša.)
+  const settledHere = goal != null ? Math.abs(goal - localPos) < 1 : sentDir === 0;
+  if (settledHere && st.serverStill && st.serverAck >= inputSeq && sentTarget === target) {
+    const diff = st.serverMe - localPos;
+    localPos += Math.abs(diff) > 140 ? diff : diff * Math.min(1, dt * 10);
+  }
+}
+
+function update(st, dt, now, realDt = dt) {
+  const me = mySide >= 0 ? st.players[mySide] : null;
+  predictMyPaddle(st, me, dt, realDt);
 
   // strane, reketi, likovi
   for (let s = 0; s < 4; s++) {
     const o = sideObj[s], p = st.players[s];
     const open = !!(p && p.alive);
     o.goal.visible = open; o.wall.visible = !open; o.paddle.visible = open;
-    o.shield.visible = open && !!(p.fx & FX.shield);
+    o.shield.visible = open && has(p.fx, 'shield');
     if (o.shield.visible) o.shield.material.opacity = 0.35 + Math.sin(now / 120) * 0.12;
-    if (!p) { if (o.char) o.char.visible = false; continue; }
+    o.pillars.forEach(m => { m.visible = open && has(p.fx, 'pillars'); });
+    // portal: gol svjetluca ljubičasto
+    o.goal.material.color.set(open && has(p.fx, 'portal') ? (Math.sin(now / 90) > 0 ? '#7b2ff7' : '#c77dff') : COLORS[s]);
+    if (!p) { if (o.char) o.char.visible = false; o.twin.visible = false; continue; }
     const pos = s === mySide ? localPos : p.pos;
+    const len = s === mySide ? myLen : p.len;
     const pp = sidePoint3(s, pos, PADDLE_BASE);
     o.paddle.position.set(pp.x, 0.04, pp.z);
-    // duljina reketa (power-up): luk je napravljen za osnovnu duljinu, pa ga rastegnemo duž strane (lokalni x)
-    o.paddle.scale.x = (s === mySide ? myLen : p.len) / PADDLE_LEN;
-    const frozen = p.fx & FX.frozen, fast = p.fx & FX.fast;
-    o.paddle.material.color.set(frozen ? '#bfefff' : COLORS[s]);
+    o.paddle.scale.x = len / PADDLE_LEN;
+    o.twin.visible = open && has(p.fx, 'twin');
+    if (o.twin.visible) { const tp = sidePoint3(s, twinPos(pos, len), PADDLE_BASE); o.twin.position.set(tp.x, 0.04, tp.z); o.twin.scale.x = len / PADDLE_LEN; }
+    const frozen = has(p.fx, 'frozen') || has(p.fx, 'stun'), fast = has(p.fx, 'fast');
+    o.paddle.material.color.set(frozen ? '#bfefff' : has(p.fx, 'heavy') ? '#8d99ae' : COLORS[s]);
     o.paddle.material.emissive.set(frozen ? '#7fd8ff' : fast ? '#ffb347' : COLORS[s]);
     o.paddle.material.emissiveIntensity = fast ? 0.6 + Math.sin(now / 60) * 0.3 : p.cool === 0 ? 0.6 + Math.sin(now / 150) * 0.15 : 0.2;
     if (o.char) {
@@ -597,10 +676,10 @@ function update(st, dt, now, realDt = dt) {
       const v = Math.max(-1.5, Math.min(1.5, (pos - o.lastPos) / Math.max(dt, 0.001) / PADDLE_SPEED)) * SIGN[s];
       o.vel += (v - o.vel) * Math.min(1, dt * 12); o.lastPos = pos;
       animateCharacter(o.char, dt, o.vel);
+      if (has(p.fx, 'stun') && !o.char.userData.out) o.char.userData.body.rotation.y = Math.sin(now / 80) * 0.5;   // ošamućen
+      else o.char.userData.body.rotation.y = 0;
     }
-    // oznaka iznad lika
     if (o.char) {
-      // oznaka iznad lika; za mene (i kad nema mjesta iznad) pokraj lika
       const lh = o.label.offsetHeight || 40, lw = o.label.offsetWidth || 80;
       tmpV.copy(o.char.position).setY(2.05).project(camera);
       let x = (tmpV.x + 1) / 2 * window.innerWidth, y = (1 - tmpV.y) / 2 * window.innerHeight;
@@ -614,24 +693,57 @@ function update(st, dt, now, realDt = dt) {
     }
     o.label.classList.toggle('out', !open);
     o.label.querySelector('.l').textContent = open ? '❤ ' + p.lives : 'ISPAO';
-    o.label.querySelector('.f').textContent = open ? FX_ICONS.filter(([f]) => p.fx & f).map(([, i]) => i).join(' ') : '';
+    o.label.querySelector('.f').textContent = open ? FX_LIST.filter(f => has(p.fx, f)).map(f => FX_ICON[f]).join(' ') : '';
   }
 
   // loptice
-  st.balls.forEach(([x, y, hot, wait, owner], i) => {
+  const icy = ghas(st.g, 'freezeballs');
+  st.balls.forEach(([x, y, hot, wait, owner, kind, r], i) => {
     const m = getBall(i); m.visible = true;
-    m.position.set(W(x), BALL_R / U + 0.02, W(y));
-    // loptica poprimi boju igrača koji ju je zadnji udario (njemu ide power-up koji pogodi)
+    const rad = r || BALL_R;
+    m.position.set(W(x), rad / U + 0.02, W(y));
     const oc = owner >= 0 ? COLORS[owner] : null;
-    m.material.color.set(hot ? '#ffb347' : oc ? tint(oc) : '#ffffff');
-    m.material.emissive.set(hot ? '#ff7b00' : oc || '#ffffff');
-    m.material.emissiveIntensity = hot ? 1.2 : oc ? 0.45 : 0.25;
-    m.material.opacity = wait ? 0.45 + 0.3 * Math.sin(now / 80) : 1;
-    m.scale.setScalar(hot ? 1.2 : 1);
-    if (hot && Math.random() < 0.4) burst(m.position, '#ff9a3c', 1, 0.5);
+    if (kind === 1) {   // bomba
+      const pulse = Math.sin(now / 70) > 0;
+      m.material.color.set(pulse ? '#ff3b30' : '#222222'); m.material.emissive.set('#ff3b30'); m.material.emissiveIntensity = pulse ? 1 : 0.2;
+    } else {
+      m.material.color.set(icy ? '#d7f3ff' : hot ? '#ffb347' : oc ? tint(oc) : '#ffffff');
+      m.material.emissive.set(icy ? '#9fdcff' : hot ? '#ff7b00' : oc || '#ffffff');
+      m.material.emissiveIntensity = hot ? 1.2 : oc ? 0.45 : 0.25;
+    }
+    // nevidljive loptice: protivnici vide samo slabo titranje, vlasnik ih vidi poluprozirno
+    const ghost = kind === 2;
+    m.material.opacity = ghost ? (owner === mySide ? 0.45 : 0.04 + 0.05 * Math.max(0, Math.sin(now / 60 + i))) : wait ? 0.45 + 0.3 * Math.sin(now / 80) : 1;
+    m.castShadow = !ghost;
+    m.scale.setScalar(rad / BALL_R * (hot ? 1.2 : 1));
+    if (hot && !ghost && Math.random() < 0.4) burst(m.position, '#ff9a3c', 1, 0.5);
+    if (kind === 1 && Math.random() < 0.5) burst(m.position.clone().setY(0.5), '#ffd23f', 1, 1);
   });
   for (let i = st.balls.length; i < balls.length; i++) balls[i].visible = false;
   updatePowerups(st.pus, now);
+
+  // učinci na cijeloj areni
+  blackhole.visible = ghas(st.g, 'blackhole');
+  if (blackhole.visible) blackhole.children.forEach((c, i) => { c.rotation.z = now / (300 + i * 150) * (i % 2 ? -1 : 1); c.scale.setScalar(1 + Math.sin(now / 200 + i) * 0.05); });
+  bumperMeshes.forEach((m, i) => {
+    const b = ghas(st.g, 'bumpers') && st.bumpers[i];
+    m.visible = !!b;
+    if (b) { m.position.x = W(b[0]); m.position.z = W(b[1]); m.material.emissiveIntensity = 0.5 + Math.sin(now / 150 + i) * 0.3; }
+  });
+  const windOn = ghas(st.g, 'wind') && st.wind >= 0;
+  const wd = windOn ? [-INWARD[st.wind][0], -INWARD[st.wind][1]] : [0, 0];
+  windLines.forEach(m => {
+    m.visible = windOn;
+    if (!windOn) return;
+    m.rotation.y = -Math.atan2(wd[1], wd[0]);
+    m.position.x += wd[0] * 9 * dt; m.position.z += wd[1] * 9 * dt;
+    if (Math.abs(m.position.x) > 6.5 || Math.abs(m.position.z) > 6.5) {
+      m.position.x = wd[0] ? -wd[0] * 6.4 : (Math.random() - 0.5) * 12;
+      m.position.z = wd[1] ? -wd[1] * 6.4 : (Math.random() - 0.5) * 12;
+    }
+  });
+  $('dark').classList.toggle('hidden', !(me && me.alive && has(me.fx, 'dark')));
+  $('gfx').textContent = GFX_LIST.filter(f => ghas(st.g, f)).map(f => GFX_ICON[f]).join(' ');
 
   // čestice
   for (const p of particles) {
@@ -656,7 +768,7 @@ function update(st, dt, now, realDt = dt) {
     const name = winSide >= 0 && room && room.slots[winSide] ? room.slots[winSide].nickname : '?';
     ov.innerHTML = winSide === mySide ? '🏆 POBJEDA!<small>Bravo, ' + escapeHtml(name) + '!</small>' : 'KRAJ<small>Pobjednik: ' + escapeHtml(name) + '</small>';
     const w = sideObj[winSide];
-    if (w && w.char) w.char.userData.swing = w.char.userData.swing > 0.2 ? w.char.userData.swing : 1;  // slavlje
+    if (w && w.char) w.char.userData.swing = w.char.userData.swing > 0.2 ? w.char.userData.swing : 1;
   } else ov.classList.add('hidden');
 
   $('btn-smash').classList.toggle('cool', !!(me && me.cool > 0));
@@ -664,4 +776,17 @@ function update(st, dt, now, realDt = dt) {
 }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
-if (!nickname) show("scr-nick");
+// popis power-upova u uputama
+(() => {
+  const ul = $('pu-list'); if (!ul) return;
+  const groups = [['self', 'Za tebe'], ['instant', 'Odmah'], ['others', 'Protiv protivnika'], ['global', 'Cijela arena']];
+  for (const [to, title] of groups) {
+    const h = document.createElement('li'); h.className = 'pu-h'; h.textContent = title; ul.appendChild(h);
+    for (const [, d] of Object.entries(PU).filter(([, d]) => d.to === to)) {
+      const li = document.createElement('li');
+      li.innerHTML = `<span></span> <b></b>: <i></i>`;
+      li.querySelector('span').textContent = d.icon; li.querySelector('b').textContent = d.name; li.querySelector('i').textContent = d.desc;
+      ul.appendChild(li);
+    }
+  }
+})();

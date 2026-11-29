@@ -2,19 +2,66 @@
 
 Online 3D party igra za do 4 igrača u stvarnom vremenu. Svaki igrač bira jednog od 20 likova, ima 100 života i zakrivljenim reketom brani svoju stranu arene od hrpe loptica (do 18 odjednom). Kad ostaneš bez života, tvoja strana postaje zid, a zadnji igrač koji ostane pobjeđuje.
 
-## Power-upovi
+## Power-upovi (37)
 
-Povremeno se pojave u areni. Loptica poprimi boju igrača koji ju je zadnji udario, a power-up koji ta loptica pogodi dobiva taj igrač.
+Povremeno se pojave u areni (svakih 3-6 s, do 4 odjednom). Loptica poprimi boju igrača koji ju je zadnji udario, a power-up koji ta loptica pogodi dobiva taj igrač.
+
+**Za tebe**
 
 | | Power-up | Učinak |
 |---|---|---|
 | 📏 | Veliki reket | tvoj reket je 50 % duži (8 s) |
-| 🔻 | Mali protivnici | reketi protivnika se smanje (6 s) |
-| 🛡️ | Štit | zid preko tvog gola (6 s) |
-| ❤️ | +5 života | (najviše 120) |
-| ✨ | Dodatne loptice | četiri nove loptice prema protivnicima |
-| ❄️ | Zamrzavanje | protivnici su upola sporiji (4 s) |
 | ⚡ | Brzi reket | tvoj reket je brži (8 s) |
+| 🛡️ | Štit | zid preko tvog gola (6 s) |
+| 🧲 | Magnet | loptice koje idu u tvoj gol skreću prema reketu (7 s) |
+| 👯 | Dvostruki reket | dobiješ drugi reket (8 s) |
+| 🍯 | Ljepilo | loptica se zalijepi za reket i poleti prema protivniku (8 s) |
+| 🎯 | Snajper | svaki tvoj udarac ide ravno u gol vođe (8 s) |
+| 🧛 | Vampir | svaki gol tvojom lopticom tebi vraća život (10 s) |
+| 💥 | Auto-udarac | svaki tvoj udarac je BUM (6 s) |
+| 🏛️ | Stupovi | dva stupa čuvaju tvoj gol (8 s) |
+| 🐢 | Kornjača | loptice blizu tvog gola su upola sporije (7 s) |
+| 🤖 | Autopilot | reket brani sam (5 s) |
+| 🌀 | Portal | loptice iz tvog gola izlaze iz sredine prema protivniku (5 s) |
+| 👻 | Nevidljive loptice | protivnici ne vide tvoje loptice (6 s) |
+
+**Odmah**
+
+| | Power-up | Učinak |
+|---|---|---|
+| ❤️ | +5 života | odmah dobiješ 5 života |
+| ✨ | Dodatne loptice | četiri nove loptice prema protivnicima |
+| 💖 | Veliko srce | odmah dobiješ 15 života |
+| 🎆 | Rafal | tri vruće loptice iz tvog reketa prema protivnicima |
+| 💣 | Bomba | velika loptica prema protivniku, gol = −5 života |
+| 🦹 | Lopov | ukradeš 3 života vođi |
+| 🌧️ | Kiša loptica | šest novih loptica odjednom |
+| 🧹 | Čišćenje | nestanu loptice na tvojoj polovici koje idu prema tebi |
+
+**Protiv protivnika**
+
+| | Power-up | Učinak |
+|---|---|---|
+| 🔻 | Mali protivnici | reketi protivnika se smanje (6 s) |
+| ❄️ | Zamrzavanje | protivnici su upola sporiji (4 s) |
+| 🔄 | Obrnute kontrole | protivnicima lijevo je desno (5 s) |
+| 😵 | Ošamućenost | protivnici se ne mogu micati (1,5 s) |
+| 🌑 | Mrak | protivnicima se smrači ekran (5 s) |
+| 🏋️ | Teški reket | reketi protivnika sporo kreću i koče (6 s) |
+| 🎲 | Ludi odskoci | protivnicima loptica odskače nasumično (6 s) |
+
+**Cijela arena**
+
+| | Power-up | Učinak |
+|---|---|---|
+| 🏐 | Divovske loptice | sve loptice su velike (8 s) |
+| 🔹 | Mini loptice | sve loptice su sitne (8 s) |
+| 🚀 | Turbo | sve loptice 50 % brže (6 s) |
+| ⏳ | Usporeno vrijeme | sve loptice su sporije (6 s) |
+| 🕳️ | Crna rupa | sredina arene privlači loptice (6 s) |
+| 🌬️ | Vjetar | vjetar gura loptice prema golu protivnika (6 s) |
+| 🔵 | Odbojnici | tri odbojnika u areni ubrzavaju loptice (10 s) |
+| 🧊 | Stani! | sve loptice stanu na trenutak (1,2 s) |
 
 ## Pokretanje na svom računalu
 
@@ -57,4 +104,5 @@ Aplikacija treba poslužitelj koji podržava WebSocket i stalno radi, npr. Rende
 - `public/index.html`, `client.js`, `style.css`: igra (3D prikaz pomoću Three.js)
 - `public/characters.json`: popis 20 likova (ime, boje, dijelovi)
 - `public/chars3d.js`: gradnja i animacija 3D likova
+- `public/powerups.js`: ikone, nazivi i opisi power-upova
 - `public/admin.html`: admin panel
