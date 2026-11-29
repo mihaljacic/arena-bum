@@ -7,7 +7,7 @@ const PU = {
   big:    { icon: '📏', color: '#3ec1ff', name: 'Veliki reket' },
   shrink: { icon: '🔻', color: '#ff7aa8', name: 'Mali protivnici' },
   shield: { icon: '🛡️', color: '#6ee36e', name: 'Štit' },
-  heart:  { icon: '❤️', color: '#ff5a5f', name: '+1 život' },
+  heart:  { icon: '❤️', color: '#ff5a5f', name: '+5 života' },
   multi:  { icon: '✨', color: '#ffd23f', name: 'Dodatne loptice' },
   freeze: { icon: '❄️', color: '#a8e8ff', name: 'Zamrzavanje' },
   speed:  { icon: '⚡', color: '#ffb347', name: 'Brzi reket' },
@@ -15,6 +15,8 @@ const PU = {
 const FX = { big: 1, small: 2, shield: 4, frozen: 8, fast: 16 };
 const FX_ICONS = [[FX.big, '📏'], [FX.small, '🔻'], [FX.shield, '🛡️'], [FX.frozen, '❄️'], [FX.fast, '⚡']];
 const SHIELD_THICK = 8, PU_R = 18;
+const PADDLE_THICK = 14, PADDLE_SAG = 12, PADDLE_BASE = PADDLE_DEPTH - PADDLE_SAG / 2;   // isto kao game.js
+const MAX_PARTICLES = 450;
 let myLen = PADDLE_LEN, mySpeed = PADDLE_SPEED;
 const clampPos = (v, len) => Math.max(CORNER + len / 2, Math.min(SIZE - CORNER - len / 2, v));
 const COLORS = ['#ff5a5f', '#3ec1ff', '#ffd23f', '#6ee36e'];
@@ -219,7 +221,7 @@ function beep(freq, dur = 0.06, type = 'square', vol = 0.06) {
 let renderer, scene, camera, camBase = new THREE.Vector3(), camTarget = new THREE.Vector3();
 const sideObj = [];   // po strani: { paddle, goal, wall, char, label }
 const balls = [], particles = [];
-let ballGeo, partGeo;
+let ballGeo, partGeo, paddleGeo;
 
 function initScene() {
   if (renderer) return true;
@@ -276,8 +278,9 @@ function initScene() {
     const wall = new THREE.Mesh(new THREE.BoxGeometry(horiz ? goalLen : 0.3, 0.6, horiz ? 0.3 : goalLen), new THREE.MeshStandardMaterial({ color: '#6b5fa8', roughness: 0.7 }));
     const wp = sidePoint3(s, SIZE / 2, 0.15 * U); wall.position.set(wp.x, 0.3, wp.z); wall.castShadow = wall.receiveShadow = true; scene.add(wall);
 
-    const paddle = new THREE.Mesh(new THREE.BoxGeometry(horiz ? PADDLE_LEN / U : 0.28, 0.35, horiz ? 0.28 : PADDLE_LEN / U),
+    const paddle = new THREE.Mesh(paddleGeo || (paddleGeo = paddleGeometry()),
       new THREE.MeshStandardMaterial({ color: COLORS[s], emissive: COLORS[s], emissiveIntensity: 0.35, roughness: 0.3 }));
+    paddle.rotation.y = CAM_ANGLE[s];   // lokalni -z (prema areni) okrenut prema sredini
     paddle.castShadow = true; scene.add(paddle);
 
     const label = document.createElement('div'); label.className = 'lbl'; label.innerHTML = '<div class="n"></div><div class="l"></div><div class="f"></div>';
@@ -294,6 +297,22 @@ function initScene() {
   partGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
   window.addEventListener('resize', resize);
   return true;
+}
+
+// Zakrivljeni reket: luk (tetiva PADDLE_LEN, izbočenje PADDLE_SAG) debljine PADDLE_THICK sa zaobljenim krajevima.
+// Oblik se crta u ravnini (x = duž strane, y = prema areni), izvuče u visinu i okrene tako da y gleda u arenu.
+function paddleGeometry() {
+  const half = PADDLE_LEN / 2, Rc = (half * half + PADDLE_SAG * PADDLE_SAG) / (2 * PADDLE_SAG);
+  const a = Math.asin(half / Rc), cy = PADDLE_SAG - Rc, t = PADDLE_THICK / 2;
+  const k = 1 / U, top = Math.PI / 2;
+  const sh = new THREE.Shape();
+  sh.absarc(0, cy * k, (Rc + t) * k, top + a, top - a, true);                       // prednja strana (prema areni)
+  sh.absarc(half * k, 0, t * k, top - a, top - a - Math.PI, true);                   // desni zaobljeni kraj
+  sh.absarc(0, cy * k, (Rc - t) * k, top - a, top + a, false);                      // stražnja strana
+  sh.absarc(-half * k, 0, t * k, top + a + Math.PI, top + a, true);                  // lijevi zaobljeni kraj
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.3, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 3, curveSegments: 24 });
+  g.rotateX(-Math.PI / 2);          // izvlačenje ide u visinu, oblik "prema areni" postaje -z
+  return g;
 }
 
 // točka uz stranu: along = položaj duž strane, depth = udaljenost od ruba prema unutra (jedinice igre)
@@ -345,6 +364,7 @@ function getBall(i) {
 }
 
 function burst(pos, color, n, up = 3) {
+  n = Math.min(n, MAX_PARTICLES - particles.length);   // puno loptica = puno čestica, čuvamo brzinu
   for (let i = 0; i < n; i++) {
     const m = new THREE.Mesh(partGeo, new THREE.MeshBasicMaterial({ color, transparent: true }));
     m.position.copy(pos);
@@ -561,11 +581,10 @@ function update(st, dt, now, realDt = dt) {
     if (o.shield.visible) o.shield.material.opacity = 0.35 + Math.sin(now / 120) * 0.12;
     if (!p) { if (o.char) o.char.visible = false; continue; }
     const pos = s === mySide ? localPos : p.pos;
-    const pp = sidePoint3(s, pos, PADDLE_DEPTH);
-    o.paddle.position.set(pp.x, 0.2, pp.z);
-    // duljina reketa (power-up): geometrija je za osnovnu duljinu, pa skaliramo duž strane
-    const ls = (s === mySide ? myLen : p.len) / PADDLE_LEN;
-    if (s % 2 === 0) o.paddle.scale.x = ls; else o.paddle.scale.z = ls;
+    const pp = sidePoint3(s, pos, PADDLE_BASE);
+    o.paddle.position.set(pp.x, 0.04, pp.z);
+    // duljina reketa (power-up): luk je napravljen za osnovnu duljinu, pa ga rastegnemo duž strane (lokalni x)
+    o.paddle.scale.x = (s === mySide ? myLen : p.len) / PADDLE_LEN;
     const frozen = p.fx & FX.frozen, fast = p.fx & FX.fast;
     o.paddle.material.color.set(frozen ? '#bfefff' : COLORS[s]);
     o.paddle.material.emissive.set(frozen ? '#7fd8ff' : fast ? '#ffb347' : COLORS[s]);

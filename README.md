@@ -1,6 +1,6 @@
 # Arena Bum
 
-Online 3D party igra za do 4 igrača u stvarnom vremenu. Svaki igrač bira jednog od 20 likova i brani svoju stranu arene od loptica. Kad ostaneš bez života, tvoja strana postaje zid, a zadnji igrač koji ostane pobjeđuje.
+Online 3D party igra za do 4 igrača u stvarnom vremenu. Svaki igrač bira jednog od 20 likova, ima 100 života i zakrivljenim reketom brani svoju stranu arene od hrpe loptica (do 18 odjednom). Kad ostaneš bez života, tvoja strana postaje zid, a zadnji igrač koji ostane pobjeđuje.
 
 ## Power-upovi
 
@@ -11,8 +11,8 @@ Povremeno se pojave u areni. Loptica poprimi boju igrača koji ju je zadnji udar
 | 📏 | Veliki reket | tvoj reket je 50 % duži (8 s) |
 | 🔻 | Mali protivnici | reketi protivnika se smanje (6 s) |
 | 🛡️ | Štit | zid preko tvog gola (6 s) |
-| ❤️ | +1 život | (najviše 15) |
-| ✨ | Dodatne loptice | dvije nove loptice prema protivnicima |
+| ❤️ | +5 života | (najviše 120) |
+| ✨ | Dodatne loptice | četiri nove loptice prema protivnicima |
 | ❄️ | Zamrzavanje | protivnici su upola sporiji (4 s) |
 | ⚡ | Brzi reket | tvoj reket je brži (8 s) |
 

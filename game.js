@@ -5,14 +5,18 @@ const CORNER = 70;            // kutni blokovi (kvadrati CORNER x CORNER)
 const PADDLE_LEN = 96;
 const PADDLE_THICK = 14;      // debljina reketa (isto kao u 3D prikazu)
 const PADDLE_DEPTH = 22;      // udaljenost sredine reketa od ruba
+const PADDLE_SAG = 12;        // koliko je sredina luka izbočena prema areni
+const PADDLE_BASE = PADDLE_DEPTH - PADDLE_SAG / 2;   // dubina krajeva luka (sredina je na BASE + SAG)
+const MIN_OUT = 0.42;         // nakon udarca loptica ide u arenu pod barem ~25° (nikad uz sam gol)
 const WALL_THICK = 15;        // zid na strani igrača koji je ispao
 const SHIELD_THICK = 8;       // štit (power-up) na rubu
 const PADDLE_SPEED = 760;     // px/s
 const BALL_R = 10;
 const MAX_SPEED = 900;
 const MIN_AXIS = 0.25;        // svaka komponenta brzine barem 25 % (da loptica ne zapne paralelno sa zidom)
-const START_LIVES = 10;
-const MAX_LIVES = 15;
+const START_LIVES = 100;
+const MAX_LIVES = 120;
+const MAX_BALLS = 18;
 const SMASH_WINDOW = 250;     // ms
 const SMASH_COOLDOWN = 1500;  // ms
 
@@ -28,7 +32,7 @@ const POWERUPS = {
   big:    { dur: 8, name: 'Veliki reket' },
   shrink: { dur: 6, name: 'Mali protivnici' },
   shield: { dur: 6, name: 'Štit' },
-  heart:  { dur: 0, name: '+1 život' },
+  heart:  { dur: 0, name: '+5 života' },
   multi:  { dur: 0, name: 'Dodatne loptice' },
   freeze: { dur: 4, name: 'Zamrzavanje' },
   speed:  { dur: 8, name: 'Brzi reket' },
@@ -52,6 +56,34 @@ function circleRect(b, r) {
   // središte loptice je unutar pravokutnika: izbaci je najkraćim putem
   const opts = [[b.x - r.x0, -1, 0], [r.x1 - b.x, 1, 0], [b.y - r.y0, 0, -1], [r.y1 - b.y, 0, 1]].sort((a, c) => a[0] - c[0]);
   return { nx: opts[0][1], ny: opts[0][2], depth: opts[0][0] + BALL_R };
+}
+
+// Geometrija luka za zadanu duljinu reketa (tetiva = len, izbočenje = PADDLE_SAG)
+function arcOf(len) {
+  const half = len / 2, Rc = (half * half + PADDLE_SAG * PADDLE_SAG) / (2 * PADDLE_SAG);
+  return { half, Rc, a: Math.asin(half / Rc), cy: PADDLE_SAG - Rc };
+}
+
+// Sudar kruga i zakrivljenog reketa (luk debljine PADDLE_THICK sa zaobljenim krajevima).
+// Lokalne koordinate: u = duž strane (od sredine reketa), w = prema areni (od dubine BASE).
+function circleArc(u, w, len) {
+  const { half, Rc, a, cy } = arcOf(len);
+  const dx = u, dy = w - cy, d = Math.hypot(dx, dy);
+  const ang = Math.atan2(dx, dy);
+  const reach = PADDLE_THICK / 2 + BALL_R;
+  if (Math.abs(ang) <= a) {
+    const gap = Math.abs(d - Rc);
+    if (gap >= reach || d < 1e-6) return null;
+    const sgn = d >= Rc ? 1 : -1;
+    return { nu: sgn * dx / d, nw: sgn * dy / d, depth: reach - gap, front: sgn > 0 };
+  }
+  // zaobljeni kraj luka
+  const ex = Math.sign(dx) * half, ey = 0;
+  const ux = u - ex, uy = w - ey, e = Math.hypot(ux, uy);
+  if (e >= reach) return null;
+  if (e < 1e-6) return { nu: Math.sign(dx), nw: 0, depth: reach, front: true };
+  // prednja polovica kraja (okrenuta areni ili prema van, ne prema golu) računa se kao udarac
+  return { nu: ux / e, nw: uy / e, depth: reach - e, front: uy / e > -0.35 };
 }
 
 // Pravokutnik uz stranu: along0..along1 duž strane, d0..d1 udaljenost od ruba prema unutra
@@ -85,7 +117,7 @@ class Game {
     this.onEnd = onEnd;
     this.events = [];
     this.nextId = 1;
-    this.nextPowerup = 7 + Math.random() * 4;
+    this.nextPowerup = 4 + Math.random() * 2;
     this.startedAt = Date.now();
   }
 
@@ -122,10 +154,13 @@ class Game {
     const alive = this.alivePlayers();
     const target = alive[Math.floor(Math.random() * alive.length)];
     const base = Math.atan2(-INWARD[target.side][1], -INWARD[target.side][0]);   // prema strani igrača
-    this.addBall(SIZE / 2, SIZE / 2, base + (Math.random() - 0.5) * 0.9, 230 + Math.min(this.time, 120) * 2.2);
+    // malo raspršeno oko sredine, da se nove loptice ne stvore jedna u drugoj
+    const r = Math.random() * 45, t = Math.random() * Math.PI * 2;
+    this.addBall(SIZE / 2 + Math.cos(t) * r, SIZE / 2 + Math.sin(t) * r, base + (Math.random() - 0.5) * 1.1, 260 + Math.min(this.time, 150) * 1.8);
   }
 
-  maxBalls() { return Math.min(5, 2 + Math.floor(this.time / 20)); }
+  // kaos: kreće s 6 loptica, svakih 8 s jedna više, do 18
+  maxBalls() { return Math.min(MAX_BALLS, 6 + Math.floor(this.time / 8)); }
 
   // spriječi gotovo vodoravno/okomito kretanje (loptica bi zapela između dva zida)
   fixAngle(b) {
@@ -155,10 +190,12 @@ class Game {
         move = Math.sign(d) * Math.min(Math.abs(d), maxStep);
       }
       const half = this.paddleLen(p) / 2;
+      const before = p.pos;
       p.pos = Math.max(CORNER + half, Math.min(SIZE - CORNER - half, p.pos + move));
+      p.vel = (p.pos - before) / dt;
     }
 
-    if (this.balls.length < this.maxBalls() && Math.random() < dt * 0.8) this.spawnBall();
+    if (this.balls.length < this.maxBalls() && Math.random() < dt * 3) this.spawnBall();
     this.updatePowerups(dt);
 
     // loptice: više podkoraka kad su brze, da ne prođu kroz reket
@@ -194,13 +231,14 @@ class Game {
         const c = circleRect(b, sideRect(s, CORNER, SIZE - CORNER, -50, SHIELD_THICK));
         if (c) this.bounce(b, c, 'shield', s);
       }
-      // reket
+      // reket (luk)
       const len = this.paddleLen(p);
-      const c = circleRect(b, sideRect(s, p.pos - len / 2, p.pos + len / 2, PADDLE_DEPTH - PADDLE_THICK / 2, PADDLE_DEPTH + PADDLE_THICK / 2));
-      if (c) this.hitPaddle(b, p, c, len);
-      // gol: loptica je cijela izašla iz arene kroz otvorenu stranu
+      const along = s % 2 === 0 ? b.x : b.y;
       const dist = [SIZE - b.y, b.x, b.y, SIZE - b.x][s];
-      if (dist < -BALL_R) { this.goal(p, b); return true; }
+      const c = circleArc(along - p.pos, dist - PADDLE_BASE, len);
+      if (c) this.hitPaddle(b, p, c);
+      // gol: loptica je cijela izašla iz arene kroz otvorenu stranu
+      if ([SIZE - b.y, b.x, b.y, SIZE - b.x][s] < -BALL_R) { this.goal(p, b); return true; }
     }
     // kutovi još jednom: ako je reket ugurao lopticu u kut, blok ima prednost
     for (const r of CORNERS) { const c = circleRect(b, r); if (c) this.bounce(b, c, 'wall'); }
@@ -220,29 +258,34 @@ class Game {
     }
   }
 
-  hitPaddle(b, p, c, len) {
-    const s = p.side, inward = INWARD[s];
-    b.x += c.nx * c.depth; b.y += c.ny * c.depth;
-    const front = c.nx * inward[0] + c.ny * inward[1] > 0.7;   // pogodak prednje strane reketa
-    const vn = b.vx * c.nx + b.vy * c.ny;
-    if (!front) {
-      // rub ili stražnja strana reketa: obično odbijanje
-      if (vn < 0) { b.vx -= 2 * vn * c.nx; b.vy -= 2 * vn * c.ny; this.fixAngle(b); }
+  // c: normala u lokalnim koordinatama reketa (nu duž strane, nw prema areni)
+  hitPaddle(b, p, c) {
+    const s = p.side, inward = INWARD[s], axis = s % 2 === 0 ? [1, 0] : [0, 1];
+    const nx = c.nu * axis[0] + c.nw * inward[0], ny = c.nu * axis[1] + c.nw * inward[1];
+    b.x += nx * c.depth; b.y += ny * c.depth;
+    // brzina relativno prema reketu koji se miče
+    const pv = p.vel || 0, pvx = axis[0] * pv, pvy = axis[1] * pv;
+    const rx = b.vx - pvx, ry = b.vy - pvy, vn = rx * nx + ry * ny;
+    if (!c.front) {
+      // stražnja strana reketa (loptica je već iza njega): obično odbijanje
+      if (vn < 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; this.fixAngle(b); }
       return;
     }
     if (vn >= 0) return;   // već se udaljava od reketa
-    const along = s % 2 === 0 ? b.x : b.y;
-    const off = Math.max(-1, Math.min(1, (along - p.pos) / (len / 2)));
+    // odbijanje od zakrivljene površine + dio brzine reketa (zamah)
+    let vx = rx - 2 * vn * nx + pvx * 0.35, vy = ry - 2 * vn * ny + pvy * 0.35;
     let speed = Math.hypot(b.vx, b.vy) * 1.03;
     if (this.now() - p.smashAt < SMASH_WINDOW) {
       speed *= 1.45; b.hot = 0.8; p.smashAt = -1e9;
       this.events.push({ t: 'smash', side: s });
     }
     speed = Math.min(speed, MAX_SPEED);
-    const ang = off * 1.0;                                     // rub reketa = oštriji kut
-    const alongAxis = s % 2 === 0 ? [1, 0] : [0, 1];
-    b.vx = (inward[0] * Math.cos(ang) + alongAxis[0] * Math.sin(ang)) * speed;
-    b.vy = (inward[1] * Math.cos(ang) + alongAxis[1] * Math.sin(ang)) * speed;
+    // loptica mora otići u arenu pod barem ~25°: plitki udarci (0-30°) se ne smiju nastaviti prema golu
+    const m = Math.hypot(vx, vy) || 1;
+    let vIn = (vx * inward[0] + vy * inward[1]) / m, vAl = (vx * axis[0] + vy * axis[1]) / m;
+    if (vIn < MIN_OUT) { vIn = MIN_OUT; vAl = Math.sign(vAl || c.nu || 1) * Math.sqrt(1 - MIN_OUT * MIN_OUT); }
+    b.vx = (inward[0] * vIn + axis[0] * vAl) * speed;
+    b.vy = (inward[1] * vIn + axis[1] * vAl) * speed;
     this.fixAngle(b);
     b.owner = s;
     this.events.push({ t: 'hit', side: s });
@@ -273,8 +316,8 @@ class Game {
   // ---------- Power-upovi ----------
   updatePowerups(dt) {
     if (this.time >= this.nextPowerup) {
-      this.nextPowerup = this.time + 7 + Math.random() * 5;
-      if (this.powerups.length < 2) {
+      this.nextPowerup = this.time + 3 + Math.random() * 3;
+      if (this.powerups.length < 4) {
         for (let tries = 0; tries < 10; tries++) {
           const x = 170 + Math.random() * 260, y = 170 + Math.random() * 260;
           if (this.powerups.some(u => Math.hypot(u.x - x, u.y - y) < 90)) continue;
@@ -309,9 +352,9 @@ class Game {
       case 'shield': p.fx.shield = until; break;
       case 'shrink': for (const o of others) o.fx.small = until; break;
       case 'freeze': for (const o of others) o.fx.frozen = until; break;
-      case 'heart': p.lives = Math.min(MAX_LIVES, p.lives + 1); break;
+      case 'heart': p.lives = Math.min(MAX_LIVES, p.lives + 5); break;
       case 'multi':
-        for (let i = 0; i < 2 && others.length; i++) {
+        for (let i = 0; i < 4 && others.length; i++) {
           const o = others[Math.floor(Math.random() * others.length)];
           const base = Math.atan2(-INWARD[o.side][1], -INWARD[o.side][0]);
           this.addBall(SIZE / 2, SIZE / 2, base + (Math.random() - 0.5) * 0.6, 300, p.side, 0.3);
@@ -390,4 +433,4 @@ class Game {
   }
 }
 
-module.exports = { Game, BOT_LEVELS, POWERUPS, SIZE, CORNER, PADDLE_LEN, PADDLE_DEPTH, PADDLE_THICK, BALL_R, START_LIVES, PADDLE_SPEED, COLORS };
+module.exports = { Game, BOT_LEVELS, POWERUPS, SIZE, CORNER, PADDLE_LEN, PADDLE_DEPTH, PADDLE_THICK, PADDLE_SAG, PADDLE_BASE, arcOf, BALL_R, START_LIVES, PADDLE_SPEED, COLORS };
