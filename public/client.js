@@ -2,7 +2,21 @@ import * as THREE from 'three';
 import { buildCharacter, animateCharacter, renderThumbnails } from './chars3d.js';
 
 const SIZE = 600, CORNER = 70, PADDLE_LEN = 96, PADDLE_DEPTH = 22, BALL_R = 10, PADDLE_SPEED = 760;
-const MIN_POS = CORNER + PADDLE_LEN / 2, MAX_POS = SIZE - CORNER - PADDLE_LEN / 2;
+// Power-upovi: ikona, boja i naziv (moraju odgovarati game.js na poslužitelju)
+const PU = {
+  big:    { icon: '📏', color: '#3ec1ff', name: 'Veliki reket' },
+  shrink: { icon: '🔻', color: '#ff7aa8', name: 'Mali protivnici' },
+  shield: { icon: '🛡️', color: '#6ee36e', name: 'Štit' },
+  heart:  { icon: '❤️', color: '#ff5a5f', name: '+1 život' },
+  multi:  { icon: '✨', color: '#ffd23f', name: 'Dodatne loptice' },
+  freeze: { icon: '❄️', color: '#a8e8ff', name: 'Zamrzavanje' },
+  speed:  { icon: '⚡', color: '#ffb347', name: 'Brzi reket' },
+};
+const FX = { big: 1, small: 2, shield: 4, frozen: 8, fast: 16 };
+const FX_ICONS = [[FX.big, '📏'], [FX.small, '🔻'], [FX.shield, '🛡️'], [FX.frozen, '❄️'], [FX.fast, '⚡']];
+const SHIELD_THICK = 8, PU_R = 18;
+let myLen = PADDLE_LEN, mySpeed = PADDLE_SPEED;
+const clampPos = (v, len) => Math.max(CORNER + len / 2, Math.min(SIZE - CORNER - len / 2, v));
 const COLORS = ['#ff5a5f', '#3ec1ff', '#ffd23f', '#6ee36e'];
 const SIDE_NAMES = ['dolje', 'lijevo', 'gore', 'desno'];
 const SIGN = [1, 1, -1, -1];                                  // smjer "desno na ekranu" za svaku stranu
@@ -266,10 +280,14 @@ function initScene() {
       new THREE.MeshStandardMaterial({ color: COLORS[s], emissive: COLORS[s], emissiveIntensity: 0.35, roughness: 0.3 }));
     paddle.castShadow = true; scene.add(paddle);
 
-    const label = document.createElement('div'); label.className = 'lbl'; label.innerHTML = '<div class="n"></div><div class="l"></div>';
+    const label = document.createElement('div'); label.className = 'lbl'; label.innerHTML = '<div class="n"></div><div class="l"></div><div class="f"></div>';
     label.querySelector('.n').style.color = COLORS[s];
     $('labels').appendChild(label);
-    sideObj[s] = { goal, wall, paddle, label, char: null, charIdx: -1, lastPos: SIZE / 2, vel: 0 };
+    // štit (power-up): prozirni zid preko gola
+    const shield = new THREE.Mesh(new THREE.BoxGeometry(horiz ? goalLen : SHIELD_THICK / U, 0.5, horiz ? SHIELD_THICK / U : goalLen),
+      new THREE.MeshStandardMaterial({ color: '#6ee36e', emissive: '#6ee36e', emissiveIntensity: 0.8, transparent: true, opacity: 0.4 }));
+    const shp = sidePoint3(s, SIZE / 2, SHIELD_THICK / 2); shield.position.set(shp.x, 0.25, shp.z); shield.visible = false; scene.add(shield);
+    sideObj[s] = { goal, wall, paddle, shield, label, char: null, charIdx: -1, lastPos: SIZE / 2, vel: 0 };
   }
 
   ballGeo = new THREE.SphereGeometry(BALL_R / U, 20, 14);
@@ -336,6 +354,57 @@ function burst(pos, color, n, up = 3) {
   }
 }
 
+function tint(hex) { return '#' + new THREE.Color(hex).lerp(new THREE.Color('#ffffff'), 0.55).getHexString(); }
+
+// ---------- Power-upovi u areni ----------
+const puMeshes = new Map();   // id -> grupa
+const puTextures = {};
+function puTexture(type) {
+  if (puTextures[type]) return puTextures[type];
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = PU[type].color; g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(64, 64, 48, 0, Math.PI * 2); g.fill();
+  g.font = '60px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(PU[type].icon, 64, 70);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return (puTextures[type] = t);
+}
+function updatePowerups(list, now) {
+  const seen = new Set();
+  for (const [id, type, x, y, blink] of list) {
+    seen.add(id);
+    let g = puMeshes.get(id);
+    if (!g) {
+      g = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(PU_R / U + 0.06, 0.04, 8, 32), new THREE.MeshBasicMaterial({ color: PU[type].color }));
+      ring.rotation.x = Math.PI / 2; ring.position.y = 0.03; g.add(ring);
+      const glow = new THREE.Mesh(new THREE.CircleGeometry(PU_R / U + 0.05, 32), new THREE.MeshBasicMaterial({ color: PU[type].color, transparent: true, opacity: 0.25 }));
+      glow.rotation.x = -Math.PI / 2; glow.position.y = 0.02; g.add(glow);
+      const icon = new THREE.Sprite(new THREE.SpriteMaterial({ map: puTexture(type), transparent: true }));
+      icon.scale.set(0.95, 0.95, 1); g.add(icon); g.userData.icon = icon; g.userData.born = now;
+      g.position.set(W(x), 0, W(y));
+      scene.add(g); puMeshes.set(id, g);
+      burst(g.position.clone().setY(0.3), PU[type].color, 12, 3);
+    }
+    const t = (now - g.userData.born) / 1000;
+    const pop = Math.min(1, t * 4);
+    g.userData.icon.position.y = 0.55 + Math.sin(now / 300) * 0.1;
+    g.userData.icon.scale.setScalar(0.95 * pop);
+    g.children[0].rotation.z = now / 400;
+    g.visible = !blink || Math.sin(now / 70) > -0.3;
+  }
+  for (const [id, g] of puMeshes) if (!seen.has(id)) { scene.remove(g); puMeshes.delete(id); }
+}
+function clearPowerups() { for (const g of puMeshes.values()) scene.remove(g); puMeshes.clear(); }
+
+let bannerTimer = null;
+function banner(text, color) {
+  const b = $('banner'); b.textContent = text; b.style.borderColor = color; b.classList.remove('hidden');
+  b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.add('hidden'), 2200);
+}
+
 // ---------- Igra ----------
 let snaps = [], running = false, localPos = SIZE / 2, keys = { l: 0, r: 0 }, sentDir = 0, target = null, sentTarget = null, lastTargetSent = 0;
 let shake = 0, last = performance.now();
@@ -346,6 +415,7 @@ function startGameView() {
   if (!initScene()) return;
   snaps = []; localPos = SIZE / 2; target = null; sentTarget = null; sentDir = 0;
   for (const p of particles) scene.remove(p); particles.length = 0;
+  clearPowerups();
   show('scr-game');
   setupSides(); resize();
   if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
@@ -362,9 +432,18 @@ function charPos(s) { const o = sideObj[s]; return o && o.char ? o.char.position
 
 function handleEvent(e) {
   if (!renderer) return;
-  const o = sideObj[e.side];
+  const o = sideObj[e.side] || sideObj[0];
   if (e.t === 'hit') { beep(520 + Math.random() * 80); if (o.char) o.char.userData.swing = 1; }
   if (e.t === 'wall') beep(260, 0.04, 'triangle', 0.04);
+  if (e.t === 'clack') beep(700, 0.03, 'triangle', 0.05);
+  if (e.t === 'shield') { beep(400, 0.08, 'sine', 0.07); burst(o.shield.position, '#6ee36e', 10, 1.5); }
+  if (e.t === 'pu-spawn') beep(980, 0.1, 'sine', 0.05);
+  if (e.t === 'pu') {
+    const info = PU[e.type], who = room && room.slots[e.side] ? room.slots[e.side].nickname : '';
+    beep(660, 0.08, 'sine', 0.08); setTimeout(() => beep(990, 0.12, 'sine', 0.08), 90);
+    burst(charPos(e.side), info.color, 22, 4);
+    banner(`${info.icon} ${e.side === mySide ? 'Ti' : who}: ${info.name}`, info.color);
+  }
   if (e.t === 'smash') { beep(880, 0.12, 'sawtooth', 0.07); if (o.char) o.char.userData.swing = 1; burst(o.paddle.position, '#ffb347', 14, 2); }
   if (e.t === 'goal') {
     beep(140, 0.25, 'sawtooth', 0.08);
@@ -381,16 +460,20 @@ function handleEvent(e) {
 
 function getState(now) {
   if (!snaps.length) return null;
-  const rt = now - 80;
+  const rt = now - 50;   // stanje stiže 60x u sekundi, pa je dovoljno kratko kašnjenje
   let a = snaps[0], b = snaps[snaps.length - 1];
   for (let i = snaps.length - 1; i > 0; i--) { if (snaps[i - 1].at <= rt) { a = snaps[i - 1]; b = snaps[i]; break; } }
   const span = b.at - a.at;
   const k = span > 0 ? Math.max(0, Math.min(1, (rt - a.at) / span)) : 1;
   const amap = new Map(a.s.b.map(x => [x[0], x]));
-  const bl = b.s.b.map(x => { const p = amap.get(x[0]); return p ? [p[1] + (x[1] - p[1]) * k, p[2] + (x[2] - p[2]) * k, x[3], x[4]] : [x[1], x[2], x[3], x[4]]; });
-  const players = b.s.p.map((p, i) => p && { pos: a.s.p[i] ? a.s.p[i][0] + (p[0] - a.s.p[i][0]) * k : p[0], lives: p[1], alive: !!p[2], cool: p[3] });
+  const bl = b.s.b.map(x => { const p = amap.get(x[0]); return p ? [p[1] + (x[1] - p[1]) * k, p[2] + (x[2] - p[2]) * k, x[3], x[4], x[5]] : [x[1], x[2], x[3], x[4], x[5]]; });
+  const players = b.s.p.map((p, i) => p && {
+    pos: a.s.p[i] ? a.s.p[i][0] + (p[0] - a.s.p[i][0]) * k : p[0], lives: p[1], alive: !!p[2], cool: p[3],
+    len: a.s.p[i] ? a.s.p[i][4] + (p[4] - a.s.p[i][4]) * k : p[4], fx: p[5] || 0,
+  });
   const latest = snaps[snaps.length - 1].s;
-  return { balls: bl, players, cd: latest.cd, over: latest.over, serverMe: mySide >= 0 && latest.p[mySide] ? latest.p[mySide][0] : null };
+  const lm = mySide >= 0 && latest.p[mySide];
+  return { balls: bl, players, pus: b.s.u || [], cd: latest.cd, over: latest.over, serverMe: lm ? lm[0] : null, meLen: lm ? lm[4] : PADDLE_LEN, meFx: lm ? lm[5] : 0 };
 }
 
 // ---------- Kontrole ----------
@@ -420,7 +503,7 @@ function pointerToAlong(e) {
   ray.setFromCamera(ndc, camera);
   if (!ray.ray.intersectPlane(floorPlane, hit)) return null;
   const gx = hit.x * U + SIZE / 2, gy = hit.z * U + SIZE / 2;
-  return Math.max(MIN_POS, Math.min(MAX_POS, mySide % 2 === 0 ? gx : gy));
+  return clampPos(mySide % 2 === 0 ? gx : gy, myLen);
 }
 let dragging = false;
 const stage = $('stage');
@@ -453,11 +536,13 @@ function frame(now) {
 function update(st, dt, now, realDt = dt) {
   // predviđanje vlastitog reketa
   const me = mySide >= 0 ? st.players[mySide] : null;
+  myLen = st.meLen;
+  mySpeed = PADDLE_SPEED * (st.meFx & FX.fast ? 1.4 : 1) * (st.meFx & FX.frozen ? 0.45 : 1);
   if (me && me.alive && st.cd === 0) {
     // predviđanje koristi stvarno proteklo vrijeme, da prikaz ne zaostaje na sporijim uređajima
-    if (target != null) { const d = target - localPos; localPos += Math.sign(d) * Math.min(Math.abs(d), PADDLE_SPEED * realDt); }
-    else localPos += sentDir * PADDLE_SPEED * realDt;
-    localPos = Math.max(MIN_POS, Math.min(MAX_POS, localPos));
+    if (target != null) { target = clampPos(target, myLen); const d = target - localPos; localPos += Math.sign(d) * Math.min(Math.abs(d), mySpeed * realDt); }
+    else localPos += sentDir * mySpeed * realDt;
+    localPos = clampPos(localPos, myLen);
     // ispravak prema poslužitelju kad reket miruje (stigao do cilja ili nema tipki)
     if (st.serverMe != null) {
       const diff = st.serverMe - localPos;
@@ -472,11 +557,19 @@ function update(st, dt, now, realDt = dt) {
     const o = sideObj[s], p = st.players[s];
     const open = !!(p && p.alive);
     o.goal.visible = open; o.wall.visible = !open; o.paddle.visible = open;
+    o.shield.visible = open && !!(p.fx & FX.shield);
+    if (o.shield.visible) o.shield.material.opacity = 0.35 + Math.sin(now / 120) * 0.12;
     if (!p) { if (o.char) o.char.visible = false; continue; }
     const pos = s === mySide ? localPos : p.pos;
     const pp = sidePoint3(s, pos, PADDLE_DEPTH);
     o.paddle.position.set(pp.x, 0.2, pp.z);
-    o.paddle.material.emissiveIntensity = p.cool === 0 ? 0.6 + Math.sin(now / 150) * 0.15 : 0.2;
+    // duljina reketa (power-up): geometrija je za osnovnu duljinu, pa skaliramo duž strane
+    const ls = (s === mySide ? myLen : p.len) / PADDLE_LEN;
+    if (s % 2 === 0) o.paddle.scale.x = ls; else o.paddle.scale.z = ls;
+    const frozen = p.fx & FX.frozen, fast = p.fx & FX.fast;
+    o.paddle.material.color.set(frozen ? '#bfefff' : COLORS[s]);
+    o.paddle.material.emissive.set(frozen ? '#7fd8ff' : fast ? '#ffb347' : COLORS[s]);
+    o.paddle.material.emissiveIntensity = fast ? 0.6 + Math.sin(now / 60) * 0.3 : p.cool === 0 ? 0.6 + Math.sin(now / 150) * 0.15 : 0.2;
     if (o.char) {
       const cp = sidePoint3(s, pos, -0.75 * U);
       if (!o.char.userData.out) o.char.position.set(cp.x, 0, cp.z);
@@ -500,20 +593,24 @@ function update(st, dt, now, realDt = dt) {
     }
     o.label.classList.toggle('out', !open);
     o.label.querySelector('.l').textContent = open ? '❤ ' + p.lives : 'ISPAO';
+    o.label.querySelector('.f').textContent = open ? FX_ICONS.filter(([f]) => p.fx & f).map(([, i]) => i).join(' ') : '';
   }
 
   // loptice
-  st.balls.forEach(([x, y, hot, wait], i) => {
+  st.balls.forEach(([x, y, hot, wait, owner], i) => {
     const m = getBall(i); m.visible = true;
     m.position.set(W(x), BALL_R / U + 0.02, W(y));
-    m.material.color.set(hot ? '#ffb347' : '#ffffff');
-    m.material.emissive.set(hot ? '#ff7b00' : '#ffffff');
-    m.material.emissiveIntensity = hot ? 1.2 : 0.25;
+    // loptica poprimi boju igrača koji ju je zadnji udario (njemu ide power-up koji pogodi)
+    const oc = owner >= 0 ? COLORS[owner] : null;
+    m.material.color.set(hot ? '#ffb347' : oc ? tint(oc) : '#ffffff');
+    m.material.emissive.set(hot ? '#ff7b00' : oc || '#ffffff');
+    m.material.emissiveIntensity = hot ? 1.2 : oc ? 0.45 : 0.25;
     m.material.opacity = wait ? 0.45 + 0.3 * Math.sin(now / 80) : 1;
     m.scale.setScalar(hot ? 1.2 : 1);
     if (hot && Math.random() < 0.4) burst(m.position, '#ff9a3c', 1, 0.5);
   });
   for (let i = st.balls.length; i < balls.length; i++) balls[i].visible = false;
+  updatePowerups(st.pus, now);
 
   // čestice
   for (const p of particles) {

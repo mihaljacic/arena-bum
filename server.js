@@ -255,7 +255,7 @@ setInterval(() => {
   for (const room of rooms.values()) {
     if (room.state !== 'playing' || !room.game) continue;
     room.game.step(TICK);
-    if (tick % 2 === 0 || room.game.over) io.to('room:' + room.code).volatile.emit('state', room.game.snapshot());
+    io.to('room:' + room.code).volatile.emit('state', room.game.snapshot());   // svaki tick (60/s) za precizne odbijanja
   }
 }, 1000 / 60);
 

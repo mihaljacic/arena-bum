@@ -2,6 +2,20 @@
 
 Online 3D party igra za do 4 igrača u stvarnom vremenu. Svaki igrač bira jednog od 20 likova i brani svoju stranu arene od loptica. Kad ostaneš bez života, tvoja strana postaje zid, a zadnji igrač koji ostane pobjeđuje.
 
+## Power-upovi
+
+Povremeno se pojave u areni. Loptica poprimi boju igrača koji ju je zadnji udario, a power-up koji ta loptica pogodi dobiva taj igrač.
+
+| | Power-up | Učinak |
+|---|---|---|
+| 📏 | Veliki reket | tvoj reket je 50 % duži (8 s) |
+| 🔻 | Mali protivnici | reketi protivnika se smanje (6 s) |
+| 🛡️ | Štit | zid preko tvog gola (6 s) |
+| ❤️ | +1 život | (najviše 15) |
+| ✨ | Dodatne loptice | dvije nove loptice prema protivnicima |
+| ❄️ | Zamrzavanje | protivnici su upola sporiji (4 s) |
+| ⚡ | Brzi reket | tvoj reket je brži (8 s) |
+
 ## Pokretanje na svom računalu
 
 Potreban je [Node.js](https://nodejs.org) 18 ili noviji.

@@ -1,10 +1,20 @@
 // Logika igre: kvadratna arena, svaki igrač brani svoju stranu od loptica.
 // Strane: 0 = dolje, 1 = lijevo, 2 = gore, 3 = desno.
 const SIZE = 600;
-const CORNER = 70;            // kutni blokovi
+const CORNER = 70;            // kutni blokovi (kvadrati CORNER x CORNER)
 const PADDLE_LEN = 96;
-const PADDLE_DEPTH = 22;      // udaljenost reketa od ruba
+const PADDLE_THICK = 14;      // debljina reketa (isto kao u 3D prikazu)
+const PADDLE_DEPTH = 22;      // udaljenost sredine reketa od ruba
+const WALL_THICK = 15;        // zid na strani igrača koji je ispao
+const SHIELD_THICK = 8;       // štit (power-up) na rubu
 const PADDLE_SPEED = 760;     // px/s
+const BALL_R = 10;
+const MAX_SPEED = 900;
+const MIN_AXIS = 0.25;        // svaka komponenta brzine barem 25 % (da loptica ne zapne paralelno sa zidom)
+const START_LIVES = 10;
+const MAX_LIVES = 15;
+const SMASH_WINDOW = 250;     // ms
+const SMASH_COOLDOWN = 1500;  // ms
 
 // Težina botova: reakcija (s), greška ciljanja (px), brzina reketa, šansa za udarac, koliko unaprijed gleda (s)
 const BOT_LEVELS = {
@@ -12,40 +22,84 @@ const BOT_LEVELS = {
   medium: { react: [0.22, 0.45], err: 65,  speed: 0.8,  smash: 0.08, horizon: 3 },
   hard:   { react: [0.06, 0.12], err: 16,  speed: 1.0,  smash: 0.35, horizon: 9 },
 };
-const BALL_R = 10;
-const START_LIVES = 10;
-const SMASH_WINDOW = 250;     // ms
-const SMASH_COOLDOWN = 1500;  // ms
-const MIN_POS = CORNER + PADDLE_LEN / 2;
-const MAX_POS = SIZE - CORNER - PADDLE_LEN / 2;
+
+// Power-upovi: pokupi ih igrač čija je loptica (zadnji ju je udario) prošla kroz njih
+const POWERUPS = {
+  big:    { dur: 8, name: 'Veliki reket' },
+  shrink: { dur: 6, name: 'Mali protivnici' },
+  shield: { dur: 6, name: 'Štit' },
+  heart:  { dur: 0, name: '+1 život' },
+  multi:  { dur: 0, name: 'Dodatne loptice' },
+  freeze: { dur: 4, name: 'Zamrzavanje' },
+  speed:  { dur: 8, name: 'Brzi reket' },
+};
+const PU_TYPES = Object.keys(POWERUPS);
+const PU_R = 18;              // polumjer power-upa
+const PU_LIFE = 12;           // koliko dugo stoji u areni (s)
+// Zastavice učinaka u snimci stanja
+const FX = { big: 1, small: 2, shield: 4, frozen: 8, fast: 16 };
 
 const COLORS = ['#ff5a5f', '#3ec1ff', '#ffd23f', '#6ee36e'];
+const INWARD = [[0, -1], [1, 0], [0, 1], [-1, 0]];   // smjer od strane prema sredini
+
+// Sudar kruga i pravokutnika: vraća normalu i dubinu preklapanja ili null
+function circleRect(b, r) {
+  const px = Math.max(r.x0, Math.min(r.x1, b.x)), py = Math.max(r.y0, Math.min(r.y1, b.y));
+  let dx = b.x - px, dy = b.y - py;
+  const d2 = dx * dx + dy * dy;
+  if (d2 >= BALL_R * BALL_R) return null;
+  if (d2 > 1e-9) { const d = Math.sqrt(d2); return { nx: dx / d, ny: dy / d, depth: BALL_R - d }; }
+  // središte loptice je unutar pravokutnika: izbaci je najkraćim putem
+  const opts = [[b.x - r.x0, -1, 0], [r.x1 - b.x, 1, 0], [b.y - r.y0, 0, -1], [r.y1 - b.y, 0, 1]].sort((a, c) => a[0] - c[0]);
+  return { nx: opts[0][1], ny: opts[0][2], depth: opts[0][0] + BALL_R };
+}
+
+// Pravokutnik uz stranu: along0..along1 duž strane, d0..d1 udaljenost od ruba prema unutra
+function sideRect(side, along0, along1, d0, d1) {
+  switch (side) {
+    case 0: return { x0: along0, x1: along1, y0: SIZE - d1, y1: SIZE - d0 };
+    case 1: return { x0: d0, x1: d1, y0: along0, y1: along1 };
+    case 2: return { x0: along0, x1: along1, y0: d0, y1: d1 };
+    default: return { x0: SIZE - d1, x1: SIZE - d0, y0: along0, y1: along1 };
+  }
+}
+
+const CORNERS = [
+  { x0: 0, x1: CORNER, y0: 0, y1: CORNER }, { x0: SIZE - CORNER, x1: SIZE, y0: 0, y1: CORNER },
+  { x0: 0, x1: CORNER, y0: SIZE - CORNER, y1: SIZE }, { x0: SIZE - CORNER, x1: SIZE, y0: SIZE - CORNER, y1: SIZE },
+];
 
 class Game {
   constructor(slots, onEnd) {
-    // slots: [{id, nickname, bot}] po stranama 0..3 (null = prazno -> zid)
+    // slots: [{id, nickname, bot, level}] po stranama 0..3 (null = prazno -> zid)
     this.players = slots.map((s, side) => s && {
       ...s, side, color: COLORS[side], pos: SIZE / 2, dir: 0, target: null,
-      lives: START_LIVES, alive: true, place: 0,
+      lives: START_LIVES, alive: true, place: 0, fx: {},
       level: BOT_LEVELS[s.level] ? s.level : 'medium', smashAt: -1e9, smashReady: 0, botErr: 0, botTimer: 0,
     });
     this.balls = [];
+    this.powerups = [];
     this.time = 0;
     this.countdown = 3;
     this.over = false;
     this.onEnd = onEnd;
     this.events = [];
-    this.nextBallId = 1;
+    this.nextId = 1;
+    this.nextPowerup = 7 + Math.random() * 4;
     this.startedAt = Date.now();
   }
 
   alivePlayers() { return this.players.filter(p => p && p.alive); }
+  now() { return this.time * 1000; }
+  has(p, fx) { return (p.fx[fx] || 0) > this.time; }
+  paddleLen(p) { return PADDLE_LEN * (this.has(p, 'big') ? 1.5 : 1) * (this.has(p, 'small') ? 0.6 : 1); }
+  paddleSpeed(p) { return PADDLE_SPEED * (p.bot ? BOT_LEVELS[p.level].speed : 1) * (this.has(p, 'fast') ? 1.4 : 1) * (this.has(p, 'frozen') ? 0.45 : 1); }
 
   input(id, msg) {
     const p = this.players.find(p => p && p.id === id);
     if (!p || !p.alive) return;
     if (typeof msg.dir === 'number') { p.dir = Math.max(-1, Math.min(1, msg.dir)); p.target = null; }
-    if (typeof msg.target === 'number') { p.target = Math.max(MIN_POS, Math.min(MAX_POS, msg.target)); }
+    if (typeof msg.target === 'number') { p.target = Math.max(CORNER, Math.min(SIZE - CORNER, msg.target)); }
     if (msg.smash && this.now() >= p.smashReady) {
       p.smashAt = this.now();
       p.smashReady = this.now() + SMASH_COOLDOWN;
@@ -57,115 +111,235 @@ class Game {
     if (p) { p.bot = bot; p.level = level; }
   }
 
-  now() { return this.time * 1000; }
+  addBall(x, y, angle, speed, owner = null, delay = 0.6) {
+    const b = { id: this.nextId++, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, hot: 0, delay, owner };
+    this.fixAngle(b);
+    this.balls.push(b);
+    return b;
+  }
 
   spawnBall() {
     const alive = this.alivePlayers();
-    // usmjeri lopticu prema nekom živom igraču
     const target = alive[Math.floor(Math.random() * alive.length)];
-    const base = [Math.PI / 2, Math.PI, -Math.PI / 2, 0][target.side];
-    const a = base + (Math.random() - 0.5) * 0.9;
-    const speed = 230 + Math.min(this.time, 120) * 2.2;
-    this.balls.push({ id: this.nextBallId++, x: SIZE / 2, y: SIZE / 2, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, hot: 0, delay: 0.6 });
+    const base = Math.atan2(-INWARD[target.side][1], -INWARD[target.side][0]);   // prema strani igrača
+    this.addBall(SIZE / 2, SIZE / 2, base + (Math.random() - 0.5) * 0.9, 230 + Math.min(this.time, 120) * 2.2);
   }
 
   maxBalls() { return Math.min(5, 2 + Math.floor(this.time / 20)); }
+
+  // spriječi gotovo vodoravno/okomito kretanje (loptica bi zapela između dva zida)
+  fixAngle(b) {
+    const s = Math.hypot(b.vx, b.vy) || 1;
+    let ux = b.vx / s, uy = b.vy / s;
+    if (Math.abs(ux) < MIN_AXIS) { ux = Math.sign(ux || 1) * MIN_AXIS; uy = Math.sign(uy || 1) * Math.sqrt(1 - ux * ux); }
+    if (Math.abs(uy) < MIN_AXIS) { uy = Math.sign(uy || 1) * MIN_AXIS; ux = Math.sign(ux || 1) * Math.sqrt(1 - uy * uy); }
+    b.vx = ux * s; b.vy = uy * s;
+  }
 
   step(dt) {
     if (this.over) return;
     if (this.countdown > 0) { this.countdown -= dt; return; }
     this.time += dt;
 
+    // reketi
     for (const p of this.players) {
       if (!p || !p.alive) continue;
       if (p.bot) {
         this.botThink(p, dt);
         if (p.smashPlan != null && this.time >= p.smashPlan) { p.smashPlan = null; this.input(p.id, { smash: true }); }
       }
-      const maxStep = PADDLE_SPEED * (p.bot ? BOT_LEVELS[p.level].speed : 1) * dt;
+      const maxStep = this.paddleSpeed(p) * dt;
       let move = p.dir * maxStep;
       if (p.target != null) {
-        // ravno prema cilju punom brzinom, bez usporavanja (isto kao predviđanje u pregledniku)
         const d = p.target - p.pos;
         move = Math.sign(d) * Math.min(Math.abs(d), maxStep);
       }
-      p.pos = Math.max(MIN_POS, Math.min(MAX_POS, p.pos + move));
+      const half = this.paddleLen(p) / 2;
+      p.pos = Math.max(CORNER + half, Math.min(SIZE - CORNER - half, p.pos + move));
     }
 
     if (this.balls.length < this.maxBalls() && Math.random() < dt * 0.8) this.spawnBall();
+    this.updatePowerups(dt);
 
+    // loptice: više podkoraka kad su brze, da ne prođu kroz reket
     for (const b of [...this.balls]) {
       if (b.delay > 0) { b.delay -= dt; continue; }
-      const sub = 3;
+      const sub = Math.max(2, Math.ceil(Math.hypot(b.vx, b.vy) * dt / 4));
       for (let i = 0; i < sub; i++) {
         b.x += b.vx * dt / sub;
         b.y += b.vy * dt / sub;
         if (this.collide(b)) break;
       }
       if (b.hot > 0) b.hot -= dt;
+      if (this.over) return;
+    }
+    this.ballBall();
+  }
+
+  // vraća true ako je loptica uklonjena (gol)
+  collide(b) {
+    // kutni blokovi
+    for (const r of CORNERS) { const c = circleRect(b, r); if (c) this.bounce(b, c, 'wall'); }
+
+    for (let s = 0; s < 4; s++) {
+      const p = this.players[s];
+      const open = p && p.alive;
+      if (!open) {
+        const c = circleRect(b, sideRect(s, CORNER, SIZE - CORNER, -50, WALL_THICK));
+        if (c) this.bounce(b, c, 'wall');
+        continue;
+      }
+      // štit
+      if (this.has(p, 'shield')) {
+        const c = circleRect(b, sideRect(s, CORNER, SIZE - CORNER, -50, SHIELD_THICK));
+        if (c) this.bounce(b, c, 'shield', s);
+      }
+      // reket
+      const len = this.paddleLen(p);
+      const c = circleRect(b, sideRect(s, p.pos - len / 2, p.pos + len / 2, PADDLE_DEPTH - PADDLE_THICK / 2, PADDLE_DEPTH + PADDLE_THICK / 2));
+      if (c) this.hitPaddle(b, p, c, len);
+      // gol: loptica je cijela izašla iz arene kroz otvorenu stranu
+      const dist = [SIZE - b.y, b.x, b.y, SIZE - b.x][s];
+      if (dist < -BALL_R) { this.goal(p, b); return true; }
+    }
+    // kutovi još jednom: ako je reket ugurao lopticu u kut, blok ima prednost
+    for (const r of CORNERS) { const c = circleRect(b, r); if (c) this.bounce(b, c, 'wall'); }
+    // sigurnosna mreža: loptica nikad ne smije pobjeći kroz kut
+    if (b.x < -60 || b.x > SIZE + 60 || b.y < -60 || b.y > SIZE + 60) { this.balls = this.balls.filter(x => x !== b); return true; }
+    return false;
+  }
+
+  // odbijanje od nepomične prepreke: izgura lopticu van i zrcali brzinu po normali
+  bounce(b, c, kind, side) {
+    b.x += c.nx * c.depth; b.y += c.ny * c.depth;
+    const vn = b.vx * c.nx + b.vy * c.ny;
+    if (vn < 0) {
+      b.vx -= 2 * vn * c.nx; b.vy -= 2 * vn * c.ny;
+      this.fixAngle(b);
+      this.events.push({ t: kind, side });
     }
   }
 
-  // vraća true ako je loptica uklonjena
-  collide(b) {
-    // 0 dolje (y=SIZE), 1 lijevo (x=0), 2 gore (y=0), 3 desno (x=SIZE)
-    const checks = [
-      { side: 0, dist: SIZE - b.y, along: b.x, vin: b.vy },
-      { side: 1, dist: b.x, along: b.y, vin: -b.vx },
-      { side: 2, dist: b.y, along: b.x, vin: -b.vy },
-      { side: 3, dist: SIZE - b.x, along: b.y, vin: b.vx },
-    ];
-    for (const c of checks) {
-      if (c.vin <= 0) continue;
-      const p = this.players[c.side];
-      const open = p && p.alive && c.along > CORNER && c.along < SIZE - CORNER;
+  hitPaddle(b, p, c, len) {
+    const s = p.side, inward = INWARD[s];
+    b.x += c.nx * c.depth; b.y += c.ny * c.depth;
+    const front = c.nx * inward[0] + c.ny * inward[1] > 0.7;   // pogodak prednje strane reketa
+    const vn = b.vx * c.nx + b.vy * c.ny;
+    if (!front) {
+      // rub ili stražnja strana reketa: obično odbijanje
+      if (vn < 0) { b.vx -= 2 * vn * c.nx; b.vy -= 2 * vn * c.ny; this.fixAngle(b); }
+      return;
+    }
+    if (vn >= 0) return;   // već se udaljava od reketa
+    const along = s % 2 === 0 ? b.x : b.y;
+    const off = Math.max(-1, Math.min(1, (along - p.pos) / (len / 2)));
+    let speed = Math.hypot(b.vx, b.vy) * 1.03;
+    if (this.now() - p.smashAt < SMASH_WINDOW) {
+      speed *= 1.45; b.hot = 0.8; p.smashAt = -1e9;
+      this.events.push({ t: 'smash', side: s });
+    }
+    speed = Math.min(speed, MAX_SPEED);
+    const ang = off * 1.0;                                     // rub reketa = oštriji kut
+    const alongAxis = s % 2 === 0 ? [1, 0] : [0, 1];
+    b.vx = (inward[0] * Math.cos(ang) + alongAxis[0] * Math.sin(ang)) * speed;
+    b.vy = (inward[1] * Math.cos(ang) + alongAxis[1] * Math.sin(ang)) * speed;
+    this.fixAngle(b);
+    b.owner = s;
+    this.events.push({ t: 'hit', side: s });
+  }
 
-      // reket
-      if (open && c.dist <= PADDLE_DEPTH + BALL_R && c.dist > PADDLE_DEPTH - 14 && Math.abs(c.along - p.pos) <= PADDLE_LEN / 2 + BALL_R) {
-        const off = (c.along - p.pos) / (PADDLE_LEN / 2); // -1..1
-        let speed = Math.hypot(b.vx, b.vy) * 1.03;
-        const smash = this.now() - p.smashAt < SMASH_WINDOW;
-        if (smash) { speed *= 1.45; b.hot = 0.8; p.smashAt = -1e9; this.events.push({ t: 'smash', side: c.side }); }
-        speed = Math.min(speed, 900);
-        const ang = off * 1.0; // kut odbijanja
-        // smjer "van" od strane, rotiran po kutu
-        const inward = [[0, -1], [1, 0], [0, 1], [-1, 0]][c.side];
-        const alongAxis = [[1, 0], [0, 1], [1, 0], [0, 1]][c.side];
-        b.vx = (inward[0] * Math.cos(ang) + alongAxis[0] * Math.sin(ang)) * speed;
-        b.vy = (inward[1] * Math.cos(ang) + alongAxis[1] * Math.sin(ang)) * speed;
-        this.events.push({ t: 'hit', side: c.side });
-        return false;
+  // elastični sudar loptica jednake mase
+  ballBall() {
+    const bs = this.balls.filter(b => b.delay <= 0);
+    const moved = new Set();
+    for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) {
+      const a = bs[i], b = bs[j];
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d >= BALL_R * 2 || d < 1e-6) continue;
+      const nx = dx / d, ny = dy / d, push = (BALL_R * 2 - d) / 2;
+      a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
+      moved.add(a); moved.add(b);
+      const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+      if (rel > 0) {
+        a.vx -= rel * nx; a.vy -= rel * ny; b.vx += rel * nx; b.vy += rel * ny;
+        this.fixAngle(a); this.fixAngle(b);
+        this.events.push({ t: 'clack' });
       }
+    }
+    // guranje je moglo utisnuti lopticu u zid ili reket: ponovno razriješi
+    for (const b of moved) if (this.balls.includes(b)) this.collide(b);
+  }
 
-      if (c.dist <= BALL_R) {
-        if (open) {
-          if (c.dist < -BALL_R) { this.goal(p, b); return true; }
-        } else {
-          // zid ili kut: odbij
-          if (c.side === 0 || c.side === 2) b.vy = -b.vy; else b.vx = -b.vx;
-          this.events.push({ t: 'wall' });
+  // ---------- Power-upovi ----------
+  updatePowerups(dt) {
+    if (this.time >= this.nextPowerup) {
+      this.nextPowerup = this.time + 7 + Math.random() * 5;
+      if (this.powerups.length < 2) {
+        for (let tries = 0; tries < 10; tries++) {
+          const x = 170 + Math.random() * 260, y = 170 + Math.random() * 260;
+          if (this.powerups.some(u => Math.hypot(u.x - x, u.y - y) < 90)) continue;
+          const type = PU_TYPES[Math.floor(Math.random() * PU_TYPES.length)];
+          this.powerups.push({ id: this.nextId++, type, x, y, until: this.time + PU_LIFE });
+          this.events.push({ t: 'pu-spawn', type });
+          break;
         }
       }
     }
-    return false;
+    this.powerups = this.powerups.filter(u => u.until > this.time);
+    // loptica s vlasnikom pokupi power-up za svog igrača
+    for (const u of [...this.powerups]) {
+      for (const b of this.balls) {
+        if (b.delay > 0 || b.owner == null) continue;
+        if (Math.hypot(b.x - u.x, b.y - u.y) > BALL_R + PU_R) continue;
+        const p = this.players[b.owner];
+        if (!p || !p.alive) continue;
+        this.powerups = this.powerups.filter(x => x !== u);
+        this.applyPowerup(p, u.type);
+        break;
+      }
+    }
+  }
+
+  applyPowerup(p, type) {
+    const until = this.time + POWERUPS[type].dur;
+    const others = this.alivePlayers().filter(o => o !== p);
+    switch (type) {
+      case 'big': p.fx.big = until; break;
+      case 'speed': p.fx.fast = until; break;
+      case 'shield': p.fx.shield = until; break;
+      case 'shrink': for (const o of others) o.fx.small = until; break;
+      case 'freeze': for (const o of others) o.fx.frozen = until; break;
+      case 'heart': p.lives = Math.min(MAX_LIVES, p.lives + 1); break;
+      case 'multi':
+        for (let i = 0; i < 2 && others.length; i++) {
+          const o = others[Math.floor(Math.random() * others.length)];
+          const base = Math.atan2(-INWARD[o.side][1], -INWARD[o.side][0]);
+          this.addBall(SIZE / 2, SIZE / 2, base + (Math.random() - 0.5) * 0.6, 300, p.side, 0.3);
+        }
+        break;
+    }
+    this.events.push({ t: 'pu', side: p.side, type });
   }
 
   goal(p, b) {
     this.balls = this.balls.filter(x => x !== b);
+    if (this.over || !p.alive) return;
     p.lives--;
     this.events.push({ t: 'goal', side: p.side });
     if (p.lives <= 0) {
       p.alive = false;
       p.place = this.alivePlayers().length + 1;
+      p.fx = {};
       this.events.push({ t: 'out', side: p.side });
       if (this.alivePlayers().length <= 1) this.finish();
     }
   }
 
   finish() {
+    if (this.over) return;
     this.over = true;
     const last = this.alivePlayers()[0];
-    if (last) { last.place = 1; }
+    if (last) last.place = 1;
     this.onEnd && this.onEnd(this);
   }
 
@@ -174,7 +348,7 @@ class Game {
     p.botTimer -= dt;
     if (p.botTimer > 0) return;               // bot "razmišlja" samo svakih nekoliko trenutaka
     p.botTimer = L.react[0] + Math.random() * (L.react[1] - L.react[0]);
-    p.botErr = (Math.random() - 0.5) * 2 * L.err;
+    p.botErr = (Math.random() - 0.5) * 2 * L.err * (PADDLE_LEN / this.paddleLen(p) > 1 ? 1 : this.paddleLen(p) / PADDLE_LEN);
     let best = null, bestT = Infinity;
     for (const b of this.balls) {
       if (b.delay > 0) continue;
@@ -198,15 +372,22 @@ class Game {
 
   snapshot() {
     const ev = this.events; this.events = [];
+    const r1 = v => Math.round(v * 10) / 10;
     return {
       t: Math.round(this.time * 100) / 100,
       cd: Math.max(0, Math.ceil(this.countdown)),
       over: this.over,
-      b: this.balls.map(b => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, b.hot > 0 ? 1 : 0, b.delay > 0 ? 1 : 0]),
-      p: this.players.map(p => p && [Math.round(p.pos * 10) / 10, p.lives, p.alive ? 1 : 0, Math.max(0, Math.round(p.smashReady - this.now()))]),
+      // [id, x, y, vruća, čeka, vlasnik]
+      b: this.balls.map(b => [b.id, r1(b.x), r1(b.y), b.hot > 0 ? 1 : 0, b.delay > 0 ? 1 : 0, b.owner ?? -1]),
+      // [položaj, životi, živ, hlađenje udarca (ms), duljina reketa, zastavice učinaka]
+      p: this.players.map(p => p && [r1(p.pos), p.lives, p.alive ? 1 : 0, Math.max(0, Math.round(p.smashReady - this.now())), r1(this.paddleLen(p)),
+        (this.has(p, 'big') ? FX.big : 0) | (this.has(p, 'small') ? FX.small : 0) | (this.has(p, 'shield') ? FX.shield : 0) |
+        (this.has(p, 'frozen') ? FX.frozen : 0) | (this.has(p, 'fast') ? FX.fast : 0)]),
+      // [id, vrsta, x, y, ističe uskoro]
+      u: this.powerups.map(u => [u.id, u.type, r1(u.x), r1(u.y), u.until - this.time < 3 ? 1 : 0]),
       e: ev,
     };
   }
 }
 
-module.exports = { Game, BOT_LEVELS, SIZE, CORNER, PADDLE_LEN, PADDLE_DEPTH, BALL_R, START_LIVES, PADDLE_SPEED, MIN_POS, MAX_POS, COLORS };
+module.exports = { Game, BOT_LEVELS, POWERUPS, SIZE, CORNER, PADDLE_LEN, PADDLE_DEPTH, PADDLE_THICK, BALL_R, START_LIVES, PADDLE_SPEED, COLORS };
