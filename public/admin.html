@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arena Bum Admin</title>
+<meta name="robots" content="noindex">
+<style>
+  :root { --bg:#14102a; --card:#221a45; --line:#3b3170; --text:#f4f1ff; --muted:#a89ed6; --accent:#ff5a5f; --gold:#ffd23f; --ok:#6ee36e; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size:14px; }
+  header { display:flex; align-items:center; gap:16px; padding:14px 20px; border-bottom:2px solid var(--line); flex-wrap:wrap; }
+  header h1 { margin:0; font-size:20px; } header h1 span { color:var(--gold); }
+  nav { display:flex; gap:6px; flex-wrap:wrap; }
+  nav button, .btn { background:var(--card); border:2px solid var(--line); color:var(--text); padding:8px 14px; border-radius:10px; cursor:pointer; font-weight:600; font-size:14px; }
+  nav button.on { border-color:var(--gold); color:var(--gold); }
+  .btn.red { border-color:#a52a2e; color:#ff8a8d; } .btn.sm { padding:4px 10px; font-size:12px; }
+  main { padding:20px; max-width:1200px; margin:0 auto; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:12px; }
+  .stat { background:var(--card); border:2px solid var(--line); border-radius:14px; padding:14px; }
+  .stat .v { font-size:30px; font-weight:800; } .stat .l { color:var(--muted); font-size:13px; }
+  .panel { background:var(--card); border:2px solid var(--line); border-radius:14px; padding:16px; margin-top:16px; overflow:auto; }
+  .panel h3 { margin:0 0 12px; }
+  table { width:100%; border-collapse:collapse; min-width:700px; }
+  th, td { text-align:left; padding:8px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--muted); font-weight:600; cursor:pointer; user-select:none; }
+  td input { width:80px; background:var(--bg); border:1px solid var(--line); color:var(--text); padding:5px 7px; border-radius:6px; }
+  td input.nick { width:140px; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; background:var(--bg); }
+  .pill.on { color:var(--ok); } .pill.ban { color:#ff8a8d; }
+  .bars { display:flex; align-items:flex-end; gap:6px; height:160px; }
+  .bars div { flex:1; background:var(--accent); border-radius:6px 6px 0 0; min-height:2px; position:relative; }
+  .bars div span { position:absolute; top:-18px; left:0; right:0; text-align:center; font-size:11px; color:var(--muted); }
+  .bars-l { display:flex; gap:6px; } .bars-l span { flex:1; text-align:center; font-size:10px; color:var(--muted); }
+  input.search { background:var(--bg); border:2px solid var(--line); color:var(--text); padding:8px 12px; border-radius:10px; width:240px; margin-bottom:12px; }
+  #login { max-width:340px; margin:12vh auto; background:var(--card); border:2px solid var(--line); border-radius:16px; padding:24px; display:flex; flex-direction:column; gap:12px; }
+  #login input { background:var(--bg); border:2px solid var(--line); color:var(--text); padding:12px; border-radius:10px; font-size:16px; }
+  .err { color:#ff8a8d; min-height:1em; } .muted { color:var(--muted); }
+  .hidden { display:none !important; }
+  .spacer { flex:1; }
+</style>
+</head>
+<body>
+<form id="login">
+  <h2 style="margin:0">Admin prijava</h2>
+  <input type="password" id="pw" placeholder="Lozinka" autofocus>
+  <button class="btn" type="submit">Prijavi se</button>
+  <div class="err" id="login-err"></div>
+</form>
+
+<div id="ui" class="hidden">
+  <header>
+    <h1>ARENA<span>BUM</span> admin</h1>
+    <nav>
+      <button data-tab="overview" class="on">Pregled</button>
+      <button data-tab="players">Igrači</button>
+      <button data-tab="games">Rezultati</button>
+      <button data-tab="rooms">Sobe uživo</button>
+    </nav>
+    <div class="spacer"></div>
+    <a class="btn" href="/" target="_blank">Otvori igru</a>
+    <button class="btn" id="logout">Odjava</button>
+  </header>
+  <main>
+    <section id="tab-overview">
+      <div class="grid" id="stats"></div>
+      <div class="panel"><h3>Odigrane igre (zadnjih 14 dana)</h3><div class="bars" id="bars"></div><div class="bars-l" id="bars-l"></div></div>
+    </section>
+    <section id="tab-players" class="hidden">
+      <div class="panel">
+        <input class="search" id="psearch" placeholder="Traži po nadimku…">
+        <table><thead><tr>
+          <th data-sort="nickname">Nadimak</th><th data-sort="points">Bodovi</th><th data-sort="wins">Pobjede</th><th data-sort="gamesPlayed">Igre</th>
+          <th data-sort="lastSeen">Zadnje viđen</th><th>Status</th><th></th>
+        </tr></thead><tbody id="ptable"></tbody></table>
+      </div>
+    </section>
+    <section id="tab-games" class="hidden">
+      <div class="panel"><table><thead><tr><th>Vrijeme</th><th>Soba</th><th>Trajanje</th><th>Poredak</th><th></th></tr></thead><tbody id="gtable"></tbody></table></div>
+    </section>
+    <section id="tab-rooms" class="hidden">
+      <div class="panel"><table><thead><tr><th>Kod</th><th>Vrsta</th><th>Stanje</th><th>Igrači</th><th>Vrijeme igre</th><th></th></tr></thead><tbody id="rtable"></tbody></table></div>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let token = sessionStorage.getItem('ab_admin') || '';
+  let tab = 'overview', players = [], sortKey = 'lastSeen', sortDir = -1;
+
+  async function api(method, url, body) {
+    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined });
+    if (r.status === 401) { logout(); throw new Error('Odjavljen'); }
+    const j = await r.json();
+    if (!r.ok) { alert(j.error || 'Greška'); throw new Error(j.error); }
+    return j;
+  }
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  const fmtDate = t => new Date(t).toLocaleString('hr-HR', { dateStyle: 'short', timeStyle: 'short' });
+  const fmtDur = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+  $('login').onsubmit = async e => {
+    e.preventDefault();
+    const r = await fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('pw').value }) });
+    const j = await r.json();
+    if (!r.ok) { $('login-err').textContent = j.error; return; }
+    token = j.token; sessionStorage.setItem('ab_admin', token); enter();
+  };
+  function logout() { token = ''; sessionStorage.removeItem('ab_admin'); $('ui').classList.add('hidden'); $('login').classList.remove('hidden'); }
+  $('logout').onclick = logout;
+
+  function enter() { $('login').classList.add('hidden'); $('ui').classList.remove('hidden'); load(); }
+
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+    tab = b.dataset.tab;
+    document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('main > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + tab));
+    load();
+  });
+
+  async function load() {
+    if (!token) return;
+    if (tab === 'overview') {
+      const s = await api('GET', '/api/admin/stats');
+      const items = [
+        ['Online sada', s.online], ['Aktivne sobe', s.activeRooms], ['Igre u tijeku', s.playingRooms],
+        ['Ukupno igrača', s.totalPlayers], ['Aktivni danas', s.activeToday], ['Blokirani', s.bannedPlayers],
+        ['Ukupno igara', s.totalGames], ['Igre danas', s.gamesToday], ['Prosj. trajanje', fmtDur(s.avgDuration)],
+        ['Server radi', Math.floor(s.uptime / 3600) + ' h ' + Math.floor(s.uptime % 3600 / 60) + ' min'],
+      ];
+      $('stats').innerHTML = items.map(([l, v]) => `<div class="stat"><div class="v">${esc(v)}</div><div class="l">${l}</div></div>`).join('');
+      const max = Math.max(1, ...s.perDay.map(d => d.games));
+      $('bars').innerHTML = s.perDay.map(d => `<div style="height:${d.games / max * 100}%"><span>${d.games}</span></div>`).join('');
+      $('bars-l').innerHTML = s.perDay.map(d => `<span>${d.date.slice(8)}.${d.date.slice(5, 7)}.</span>`).join('');
+    }
+    if (tab === 'players') { players = await api('GET', '/api/admin/players'); renderPlayers(); }
+    if (tab === 'games') {
+      const g = await api('GET', '/api/admin/games');
+      $('gtable').innerHTML = g.length ? g.map(x => `<tr><td>${fmtDate(x.endedAt)}</td><td>${esc(x.room)} ${x.public ? '' : '🔒'}</td><td>${fmtDur(x.duration)}</td>
+        <td>${x.players.map(p => `${p.place}. ${esc(p.nickname)}${p.bot ? ' <span class="muted">(bot)</span>' : ''}`).join(' &nbsp; ')}</td>
+        <td><button class="btn sm red" data-delgame="${esc(x.id)}">Obriši</button></td></tr>`).join('') : '<tr><td colspan="5" class="muted">Još nema odigranih igara.</td></tr>';
+    }
+    if (tab === 'rooms') {
+      const r = await api('GET', '/api/admin/rooms');
+      $('rtable').innerHTML = r.length ? r.map(x => `<tr><td><b>${esc(x.code)}</b></td><td>${x.public ? 'javna' : 'privatna'}</td>
+        <td>${x.state === 'playing' ? '<span class="pill on">igra</span>' : '<span class="pill">čekaonica</span>'}</td>
+        <td>${x.slots.filter(Boolean).map(s => esc(s.nickname) + (s.bot ? ' <span class="muted">(bot)</span>' : '')).join(', ')}</td>
+        <td>${x.state === 'playing' ? fmtDur(x.time) : '-'}</td>
+        <td><button class="btn sm red" data-close="${esc(x.code)}">Zatvori</button></td></tr>`).join('') : '<tr><td colspan="6" class="muted">Trenutno nema aktivnih soba.</td></tr>';
+    }
+  }
+
+  function renderPlayers() {
+    const q = $('psearch').value.toLowerCase();
+    const list = players.filter(p => p.nickname.toLowerCase().includes(q))
+      .sort((a, b) => (a[sortKey] > b[sortKey] ? 1 : a[sortKey] < b[sortKey] ? -1 : 0) * sortDir);
+    $('ptable').innerHTML = list.length ? list.map(p => `<tr data-id="${esc(p.id)}">
+      <td><input class="nick" data-f="nickname" value="${esc(p.nickname)}"></td>
+      <td><input type="number" min="0" data-f="points" value="${p.points}"></td>
+      <td><input type="number" min="0" data-f="wins" value="${p.wins}"></td>
+      <td><input type="number" min="0" data-f="gamesPlayed" value="${p.gamesPlayed}"></td>
+      <td>${fmtDate(p.lastSeen)}</td>
+      <td>${p.banned ? '<span class="pill ban">blokiran</span>' : p.online ? '<span class="pill on">online</span>' : '<span class="pill">offline</span>'}</td>
+      <td style="white-space:nowrap">
+        <button class="btn sm" data-save>Spremi</button>
+        <button class="btn sm" data-ban="${p.banned ? 0 : 1}">${p.banned ? 'Odblokiraj' : 'Blokiraj'}</button>
+        <button class="btn sm red" data-del>Obriši</button>
+      </td></tr>`).join('') : '<tr><td colspan="7" class="muted">Nema igrača.</td></tr>';
+  }
+  $('psearch').oninput = renderPlayers;
+  document.querySelectorAll('th[data-sort]').forEach(th => th.onclick = () => {
+    const k = th.dataset.sort; sortDir = sortKey === k ? -sortDir : -1; sortKey = k; renderPlayers();
+  });
+
+  document.addEventListener('click', async e => {
+    const t = e.target;
+    const tr = t.closest('tr[data-id]');
+    if (tr && t.hasAttribute('data-save')) {
+      const body = {};
+      tr.querySelectorAll('input[data-f]').forEach(i => body[i.dataset.f] = i.type === 'number' ? Number(i.value) : i.value);
+      await api('PATCH', '/api/admin/players/' + encodeURIComponent(tr.dataset.id), body);
+      t.textContent = 'Spremljeno ✓'; setTimeout(load, 800);
+    }
+    if (tr && t.dataset.ban !== undefined) {
+      await api('PATCH', '/api/admin/players/' + encodeURIComponent(tr.dataset.id), { banned: t.dataset.ban === '1' }); load();
+    }
+    if (tr && t.hasAttribute('data-del')) {
+      if (!confirm('Trajno obrisati igrača i njegove bodove?')) return;
+      await api('DELETE', '/api/admin/players/' + encodeURIComponent(tr.dataset.id)); load();
+    }
+    if (t.dataset.delgame) { if (!confirm('Obrisati ovaj rezultat?')) return; await api('DELETE', '/api/admin/games/' + encodeURIComponent(t.dataset.delgame)); load(); }
+    if (t.dataset.close) { if (!confirm('Zatvoriti sobu ' + t.dataset.close + '? Igrači će biti izbačeni.')) return; await api('POST', '/api/admin/rooms/' + encodeURIComponent(t.dataset.close) + '/close'); load(); }
+  });
+
+  setInterval(() => { if (token && (tab === 'overview' || tab === 'rooms')) load().catch(() => {}); }, 5000);
+  if (token) enter();
+})();
+</script>
+</body>
+</html>

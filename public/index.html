@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#14102a">
+<title>Arena Bum</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- Nadimak -->
+  <section id="scr-nick" class="screen card">
+    <h1 class="logo">ARENA<span>BUM</span></h1>
+    <p class="sub">Brani svoju stranu arene. Zadnji koji ostane pobjeđuje.</p>
+    <form id="nick-form">
+      <input id="nick" maxlength="16" placeholder="Tvoj nadimak" autocomplete="off" required>
+      <button class="btn primary" type="submit">Nastavi</button>
+    </form>
+    <p class="err" id="nick-err"></p>
+  </section>
+
+  <!-- Izbornik -->
+  <section id="scr-menu" class="screen card hidden">
+    <h1 class="logo small">ARENA<span>BUM</span></h1>
+    <p class="sub">Bok, <b id="me-name"></b> <a href="#" id="change-nick">promijeni</a></p>
+    <button class="btn primary big" id="btn-quick">Brza igra</button>
+    <button class="btn" id="btn-create">Napravi privatnu sobu</button>
+    <form id="join-form" class="row">
+      <input id="join-code" maxlength="4" placeholder="KOD" autocomplete="off">
+      <button class="btn" type="submit">Uđi u sobu</button>
+    </form>
+    <p class="err" id="menu-err"></p>
+    <h3>Najbolji igrači</h3>
+    <ol id="leaderboard" class="board"></ol>
+    <details class="help">
+      <summary>Kako se igra?</summary>
+      <p>Svaki igrač brani jednu stranu arene. Kad loptica prođe kroz tvoju stranu, gubiš život. Kad ostaneš bez života, tvoja strana postaje zid.</p>
+      <p><b>Računalo:</b> strelice ili A/D za kretanje, razmaknica za udarac.<br><b>Mobitel:</b> povlači prstom po ekranu, gumb <b>BUM</b> za udarac.</p>
+      <p>Udarac pogođen točno u trenutku kad loptica dođe do reketa ubrzava je i čini je opasnom za protivnike.</p>
+    </details>
+  </section>
+
+  <!-- Soba -->
+  <section id="scr-lobby" class="screen card hidden">
+    <div class="lobby-head">
+      <div>
+        <div class="muted" id="lobby-type">Soba</div>
+        <div class="code" id="lobby-code">----</div>
+      </div>
+      <button class="btn small" id="btn-copy">Kopiraj poveznicu</button>
+    </div>
+    <ul id="slots" class="slots"></ul>
+    <div id="results" class="results hidden"></div>
+    <div class="row">
+      <button class="btn" id="btn-addbot">+ Dodaj bota</button>
+      <button class="btn primary" id="btn-start">Pokreni igru</button>
+    </div>
+    <p class="muted" id="lobby-hint"></p>
+    <p class="err" id="lobby-err"></p>
+    <button class="btn ghost" id="btn-leave">Izađi iz sobe</button>
+  </section>
+
+  <!-- Igra -->
+  <section id="scr-game" class="hidden">
+    <canvas id="cv"></canvas>
+    <div id="overlay" class="overlay hidden"></div>
+    <button id="btn-smash" class="smash">BUM</button>
+    <button id="btn-quit" class="quit" title="Izađi">✕</button>
+  </section>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="client.js"></script>
+</body>
+</html>
